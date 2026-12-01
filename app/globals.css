@@ -2,8 +2,13 @@
 @import "tailwindcss";
 
 :root {
-  --background: #101820;
-  --foreground: #ffffff;
+  --background: #FAF7F1;
+  --foreground: #3A0F3D;
+  --ronda-plum: #3A0F3D;
+  --ronda-lavender: #B794F4;
+  --ronda-coral: #FF8F7A;
+  --ronda-cream: #FAF7F1;
+  --ronda-border: #E8DCE7;
 }
 
 @theme inline {
@@ -25,5 +30,67 @@ body {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: var(--ronda-lavender);
+  color: var(--ronda-plum);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ronda-lavender);
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #17121a;
+  --foreground: #FAF7F1;
+  --ronda-border: #4A3751;
+}
+
+html[data-theme="dark"] body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+html[data-theme="dark"] [class~="bg-[#FAF7F1]"],
+html[data-theme="dark"] [class~="bg-[#FFFFFF]"],
+html[data-theme="dark"] [class~="bg-white"] {
+  background-color: #241A29 !important;
+}
+
+html[data-theme="dark"] [class~="bg-[#F3EAF3]"] {
+  background-color: #332438 !important;
+}
+
+html[data-theme="dark"] [class~="border-[#E8DCE7]"],
+html[data-theme="dark"] [class~="border-[#D6C6D8]"] {
+  border-color: #4A3751 !important;
+}
+
+html[data-theme="dark"] [class~="text-[#3A0F3D]"],
+html[data-theme="dark"] [class~="text-[#5E475B]"],
+html[data-theme="dark"] [class~="text-[#594458]"],
+html[data-theme="dark"] [class~="text-[#A51D2B]"] {
+  color: #FAF7F1 !important;
+}
+
+html[data-theme="dark"] [class~="text-[#765E73]"] {
+  color: #D1C2D4 !important;
+}
+
+html[data-theme="dark"] [class~="text-[#8A7788]"] {
+  color: #B5A7B8 !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  color-scheme: dark;
+}
+
+.leaflet-overlay-pane .pedido-mapa-marker {
+  filter: drop-shadow(0 2px 3px rgb(58 15 61 / 55%));
 }
