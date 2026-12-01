@@ -11,6 +11,19 @@ export default function SessionControl() {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
+  const [esCadete, setEsCadete] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    if (!user) return;
+    createClient().from("profiles").select("role").eq("id", user.id).maybeSingle().then(({ data }) => {
+      if (!vigente) return;
+      const courier = data?.role === "courier";
+      setEsCadete(courier);
+      if (courier && pathname === "/") router.replace("/rutas");
+    });
+    return () => { vigente = false; };
+  }, [user, pathname, router]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -32,7 +45,9 @@ export default function SessionControl() {
   if (!user) return <div className="fixed right-4 top-4 z-50"><ThemeToggle /></div>;
   const username = user.email?.split("@")[0] ?? "Usuario";
 
-  const sections = [
+  const sections = esCadete ? [
+    { href: "/rutas", label: "Mi vuelta" },
+  ] : [
     { href: "/", label: "Inicio" },
     { href: "/pedidos", label: "Pedidos" },
     { href: "/cadetes", label: "Cadetes" },
@@ -63,7 +78,7 @@ export default function SessionControl() {
 
       <nav
         aria-label="Navegación principal"
-        className="fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] md:hidden"
+        className={`fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "md:hidden"}`}
       >
         <div className="mx-auto flex max-w-lg items-stretch justify-around px-2">
           {sections.map(({ href, label }) => {
@@ -73,7 +88,7 @@ export default function SessionControl() {
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 rounded-full px-1.5 text-[10px] font-semibold transition sm:gap-1.5 sm:px-2.5 sm:text-xs ${active ? "bg-[#F3EAF3] text-[#3A0F3D]" : "text-[#765E73] hover:bg-[#FAF7F1] hover:text-[#3A0F3D]"}`}
+                className={`relative flex min-h-14 min-w-0 flex-1 flex-row items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold transition ${active ? "bg-[#F3EAF3] text-[#3A0F3D]" : "text-[#765E73] hover:bg-[#FAF7F1] hover:text-[#3A0F3D]"}`}
               >
                 <SectionIcon name={label} className="h-4 w-4 shrink-0 sm:h-[18px] sm:w-[18px]" />
                 <span>{label}</span>

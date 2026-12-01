@@ -9,6 +9,7 @@ export type PuntoMapa = Coordenada & {
   titulo: string;
   detalle?: string;
   color?: string;
+  numeroPedido?: number;
 };
 
 const CENTRO_MONTEVIDEO = { lat: -34.9011, lng: -56.1645 };
@@ -100,14 +101,26 @@ export default function MapaInteractivo({
           detalle.textContent = punto.detalle;
           popup.appendChild(detalle);
         }
-        capasRef.current.push(leaflet.circleMarker([punto.lat, punto.lng], {
+        const marcador = leaflet.circleMarker([punto.lat, punto.lng], {
           radius: 13,
           color: "#FFFFFF",
           weight: 4,
           fillColor: punto.color ?? "#F04438",
           fillOpacity: 1,
           className: "pedido-mapa-marker",
-        }).addTo(mapa).bindPopup(popup));
+        }).addTo(mapa).bindPopup(popup);
+        if (punto.numeroPedido !== undefined) {
+          const etiquetaPedido = document.createElement("strong");
+          etiquetaPedido.textContent = `#${String(punto.numeroPedido).padStart(3, "0")}`;
+          marcador.bindTooltip(etiquetaPedido, {
+            permanent: true,
+            direction: "top",
+            offset: [0, -15],
+            className: "pedido-numero-mapa",
+            opacity: 1,
+          });
+        }
+        capasRef.current.push(marcador);
       }
 
       const firmaAjuste = puntos.map((punto) => `${punto.id}:${punto.lat}:${punto.lng}`).join("|");

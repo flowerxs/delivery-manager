@@ -93,6 +93,7 @@ export default function DashboardOperaciones() {
         lat: pedido.delivery_latitude as number,
         lng: pedido.delivery_longitude as number,
         titulo: `Pedido #${String(pedido.order_number).padStart(3, "0")}`,
+        numeroPedido: pedido.order_number,
         detalle: `${pedido.customer_name} · ${pedido.zone} · ${pedido.delivery_address}`,
         color: "#F04438",
       })),

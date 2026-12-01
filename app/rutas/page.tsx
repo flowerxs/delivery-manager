@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
+import VueltaCadete from "../components/VueltaCadete";
 import MapaCadetes, { type UbicacionCadete } from "../components/MapaCadetes";
 import MapaInteractivo, { type PuntoMapa } from "../components/MapaInteractivo";
 import { createClient } from "../../utils/supabase/client";
@@ -463,14 +464,31 @@ export default function Rutas() {
       titulo: "Salida y regreso · Misushi MVD",
       color: "#3A0F3D",
     },
-    ...vuelta.stops.map((pedido, index) => ({
+    ...vuelta.stops.filter((pedido) => pedido.status !== "delivered").map((pedido, index) => ({
       id: pedido.id,
       lat: pedido.delivery_latitude,
       lng: pedido.delivery_longitude,
       titulo: `${index + 1}. Pedido #${String(pedido.order_number).padStart(3, "0")}`,
+      numeroPedido: pedido.order_number,
       detalle: `${pedido.customer_name} · ${pedido.zone}`,
     })),
   ];
+
+  if (esCadete) return (
+    <VueltaCadete rutas={rutas} ocupado={ocupado} mensaje={mensaje}
+      onIniciar={(ruta) => cambiarEstadoRuta(ruta, "on_route")}
+      onFinalizar={(ruta) => cambiarEstadoRuta(ruta, "completed")}
+      onEntregar={marcarEntregado}
+      gps={(ruta) => <div className="mt-4 rounded-2xl border border-[#E8DCE7] p-4 text-sm">
+        <p role="status">{gpsActivo && rutaGpsId === ruta.id ? "Ubicación compartida con el local" : "Compartí tu ubicación con el local durante la vuelta."}</p>
+        {gpsMensaje && <p className="mt-2" role="status">{gpsMensaje}</p>}
+        <button type="button" disabled={gpsIniciando || !gpsDisponible} className="mt-3 min-h-14 w-full rounded-xl border border-[#B794F4] px-4 py-3 font-semibold disabled:opacity-50"
+          onClick={() => gpsActivo && rutaGpsId === ruta.id ? void detenerCompartirUbicacion(ruta.id) : iniciarCompartirUbicacion(ruta)}>
+          {gpsIniciando ? "Esperando permiso…" : gpsActivo && rutaGpsId === ruta.id ? "Dejar de compartir ubicación" : "Compartir ubicación"}
+        </button>
+      </div>}
+    />
+  );
 
   return (
     <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 md:pb-10 lg:px-10">

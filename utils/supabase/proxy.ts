@@ -17,12 +17,8 @@ export function updateSession(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (hasSupabaseSessionCookie && isLoginPage) {
-    const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = "/";
-    homeUrl.search = "";
-    return NextResponse.redirect(homeUrl);
-  }
+  // A cookie may be expired. Keep login accessible so the user can recover
+  // their session without clearing browser data or losing an open form.
 
   return response;
 }

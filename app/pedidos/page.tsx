@@ -73,11 +73,19 @@ function convertirPedido(fila: PedidoDeBase): Pedido {
   };
 }
 
+function AvisoSesion() {
+  return <div role="alert" className="mb-4 rounded-xl border border-[#FF8F7A] bg-[#FFFFFF] p-4 text-[#3A0F3D]">
+    <p>Tu sesión terminó. Ingresá con la cuenta del local en otra pestaña y después volvé acá. Lo que escribiste sigue en este formulario.</p>
+    <a href="/login" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-12 items-center rounded-xl bg-[#FF8F7A] px-4 font-semibold">Volver a iniciar sesión ↗</a>
+  </div>;
+}
+
 export default function Pedidos() {
   const [nombreCliente, setNombreCliente] = useState("");
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [telefono, setTelefono] = useState("");
   const [direccion, setDireccion] = useState("");
+  const [apartamento, setApartamento] = useState("");
   const [direccionVerificada, setDireccionVerificada] = useState(false);
   const [coordenadasEntrega, setCoordenadasEntrega] = useState<{ latitude: number; longitude: number } | null>(null);
   const [busquedaDirecciones, setBusquedaDirecciones] = useState<BusquedaDirecciones | null>(null);
@@ -94,6 +102,16 @@ export default function Pedidos() {
   const [guardando, setGuardando] = useState(false);
   const [pedidoActualizando, setPedidoActualizando] = useState<string | null>(null);
   const [mensajeError, setMensajeError] = useState("");
+  const [requiereSesion, setRequiereSesion] = useState(false);
+
+  async function tokenDeSesion() {
+    const { data: { session }, error } = await createClient().auth.getSession();
+    if (error || !session?.access_token) {
+      setRequiereSesion(true);
+      throw new Error("Tu sesión terminó. Volvé a ingresar para continuar con este pedido.");
+    }
+    return session.access_token;
+  }
 
   const totalPedidos = listaPedidos.length;
   const pedidosEnPreparacion = listaPedidos.filter(
@@ -111,7 +129,13 @@ export default function Pedidos() {
 
     const cargarRol = async () => {
       const { data: authData } = await supabase.auth.getUser();
-      if (!activo || !authData.user) return;
+      if (!activo) return;
+      if (!authData.user) {
+        setRolUsuario(null);
+        setRequiereSesion(true);
+        return;
+      }
+      setRequiereSesion(false);
 
       const { data: perfil } = await supabase
         .from("profiles")
@@ -123,6 +147,14 @@ export default function Pedidos() {
     };
 
     const cargarPedidos = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!activo) return;
+      if (!session?.access_token) {
+        setRequiereSesion(true);
+        setCargando(false);
+        setListaPedidos([]);
+        return;
+      }
       const { data, error } = await supabase
         .from("orders")
         .select("id, order_number, customer_name, customer_phone, delivery_address, delivery_latitude, delivery_longitude, zone, delivery_zone_id, delivery_fee, status, created_at")
@@ -131,6 +163,11 @@ export default function Pedidos() {
       if (!activo) return;
 
       if (error) {
+        if (error.code === "42501") {
+          setMensajeError("La cuenta actual no tiene permiso para consultar pedidos. Si ingresaste como personal del local, hay que revisar los permisos de Supabase.");
+          setCargando(false);
+          return;
+        }
         const detalle =
           process.env.NODE_ENV === "development" ? ` Detalle: ${error.message}` : "";
         setMensajeError(
@@ -147,6 +184,10 @@ export default function Pedidos() {
 
     void cargarRol();
     void cargarPedidos();
+    const { data: cambiosSesion } = supabase.auth.onAuthStateChange(() => {
+      // Run outside the auth callback so Supabase can release its session lock.
+      window.setTimeout(() => { if (activo) { void cargarRol(); void cargarPedidos(); } }, 0);
+    });
 
     const canal = supabase
       .channel("pedidos-en-vivo")
@@ -165,6 +206,7 @@ export default function Pedidos() {
 
     return () => {
       activo = false;
+      cambiosSesion.subscription.unsubscribe();
       window.clearInterval(intervalo);
       document.removeEventListener("visibilitychange", alVolverALaPestana);
       void supabase.removeChannel(canal);
@@ -181,12 +223,12 @@ export default function Pedidos() {
       setBuscandoDireccion(true);
       setMensajeDireccion("");
       try {
-        const { data: { session } } = await createClient().auth.getSession();
+        const accessToken = await tokenDeSesion();
         const response = await fetch("/api/misushi-address", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+            Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify({ action: "search", query: direccion.trim() }),
           signal: controller.signal,
@@ -217,12 +259,12 @@ export default function Pedidos() {
     setCotizandoDireccion(true);
     setMensajeDireccion("");
     try {
-      const { data: { session } } = await createClient().auth.getSession();
+      const accessToken = await tokenDeSesion();
       const response = await fetch("/api/misushi-address", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
           action: "quote",
@@ -276,6 +318,16 @@ export default function Pedidos() {
   };
 
   const registrarPedido = async () => {
+    try {
+      await tokenDeSesion();
+    } catch (error) {
+      setMensajeDireccion(error instanceof Error ? error.message : "Volvé a iniciar sesión.");
+      return;
+    }
+    if (!puedeGestionarPedidos) {
+      setMensajeDireccion("Solo el personal del local puede registrar pedidos.");
+      return;
+    }
     if (
       !nombreCliente.trim() ||
       !telefono.trim() ||
@@ -314,7 +366,9 @@ export default function Pedidos() {
       .insert({
         customer_name: nombreCliente.trim(),
         customer_phone: telefono.trim(),
-        delivery_address: direccion.trim(),
+        delivery_address: apartamento.trim()
+          ? `${direccion.trim()} · Apto. ${apartamento.trim()}`
+          : direccion.trim(),
         delivery_latitude: coordenadasEntrega.latitude,
         delivery_longitude: coordenadasEntrega.longitude,
         zone: zona.trim(),
@@ -343,6 +397,7 @@ export default function Pedidos() {
     setNombreCliente("");
     setTelefono("");
     setDireccion("");
+    setApartamento("");
     setDireccionVerificada(false);
     setCoordenadasEntrega(null);
     setBusquedaDirecciones(null);
@@ -384,6 +439,7 @@ export default function Pedidos() {
     <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 md:pb-10 lg:px-10">
       <div className="mx-auto max-w-7xl">
       <SectionHeader eyebrow="Gestión de pedidos" title="Pedidos" description="Consultá y organizá los pedidos del restaurante." />
+      {requiereSesion && !mostrarFormulario && <AvisoSesion />}
       {puedeGestionarPedidos && (
         <button
           type="button"
@@ -416,6 +472,7 @@ export default function Pedidos() {
               </button>
             </div>
             <p className="mb-4 text-sm text-[#765E73]">Al registrarlo, el pedido pasa automáticamente a cocina. Cuando esté listo, marcá “Listo para salir”.</p>
+            {requiereSesion && <AvisoSesion />}
 
             <div>
               <label className="mb-2 block text-sm text-[#5E475B]">
@@ -492,6 +549,23 @@ export default function Pedidos() {
               {mensajeDireccion && (
                 <p role="status" className="mt-2 text-sm text-[#3A0F3D]">{mensajeDireccion}</p>
               )}
+            </div>
+
+            <div className="mt-4">
+              <label className="mb-2 block text-sm text-[#5E475B]">
+                Apartamento (opcional)
+              </label>
+              <input
+                id="apartamento-pedido"
+                aria-label="Apartamento (opcional)"
+                type="text"
+                value={apartamento}
+                onChange={(e) => setApartamento(e.target.value)}
+                maxLength={40}
+                autoComplete="address-line2"
+                placeholder="Ej. 302, 4B o planta baja"
+                className="min-h-12 w-full rounded-lg border border-[#E8DCE7] bg-[#FAF7F1] px-4 py-3 text-[#3A0F3D] outline-none focus:border-[#FF8F7A]"
+              />
             </div>
 
             <div className="mt-4">
