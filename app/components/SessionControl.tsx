@@ -37,6 +37,10 @@ export default function SessionControl() {
 
   async function signOut() {
     const supabase = createClient();
+    if (esCadete) {
+      const { error } = await supabase.rpc("check_out_courier");
+      if (error) window.alert("No se pudo avisar al local que dejaste de estar disponible. Avisale al personal; tu sesión se cerrará igualmente.");
+    }
     await supabase.auth.signOut();
     router.replace("/login");
     router.refresh();
@@ -63,6 +67,9 @@ export default function SessionControl() {
             <span className="ml-2 hidden text-xs font-normal text-[#765E73] sm:inline">Cada entrega en su lugar.</span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => window.dispatchEvent(new Event("operaciones:actualizar"))}
+              className="min-h-12 rounded-xl border border-[#D6C6D8] bg-[#F3EAF3] px-3 py-2 text-sm font-semibold text-[#3A0F3D]"
+              title="Consultar los datos actuales sin cerrar formularios ni recalcular vueltas">↻ Actualizar</button>
             <ThemeToggle />
             <span className="hidden max-w-28 truncate text-xs sm:inline">{username}</span>
             <button
@@ -78,7 +85,7 @@ export default function SessionControl() {
 
       <nav
         aria-label="Navegación principal"
-        className={`fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "md:hidden"}`}
+        className={`fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "lg:hidden"}`}
       >
         <div className="mx-auto flex max-w-lg items-stretch justify-around px-2">
           {sections.map(({ href, label }) => {

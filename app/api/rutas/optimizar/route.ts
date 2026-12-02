@@ -245,16 +245,18 @@ export async function POST(request: Request) {
   }
 
   const candidateCourierIds = requestedCourierIds as string[];
-  const [courierResult, activeRoutesResult] = await Promise.all([
+  const [courierResult, activeRoutesResult, presenceResult] = await Promise.all([
     supabase.from("profiles").select("id, full_name").eq("role", "courier").in("id", candidateCourierIds),
     supabase.from("delivery_routes").select("courier_id").in("courier_id", candidateCourierIds).in("status", ["assigned", "on_route"]),
+    supabase.from("courier_shifts").select("courier_id").in("courier_id", candidateCourierIds).is("ended_at", null).eq("is_available", true),
   ]);
-  if (courierResult.error || activeRoutesResult.error) {
+  if (courierResult.error || activeRoutesResult.error || presenceResult.error) {
     return Response.json({ error: "No se pudo verificar qué cadetes están disponibles." }, { status: 503 });
   }
   const busyCourierIds = new Set((activeRoutesResult.data ?? []).map((route) => route.courier_id));
+  const presentCourierIds = new Set((presenceResult.data ?? []).map((s) => s.courier_id));
   const availableCouriers = (courierResult.data ?? [])
-    .filter((courier) => candidateCourierIds.includes(courier.id) && !busyCourierIds.has(courier.id));
+    .filter((courier) => candidateCourierIds.includes(courier.id) && presentCourierIds.has(courier.id) && !busyCourierIds.has(courier.id));
   const courierIds = availableCouriers.map((courier) => courier.id);
   availableCouriers.forEach((courier) => courierNames.set(courier.id, courier.full_name || "Cadete"));
   if (courierIds.length < MIN_COURIERS) {

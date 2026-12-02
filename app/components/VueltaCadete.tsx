@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
+import DisponibilidadCadete from "./DisponibilidadCadete";
 
 type Pedido = {
   id: string; order_number: number; customer_name: string; customer_phone: string | null;
@@ -31,6 +32,7 @@ export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFin
         <span className="rounded-full bg-[#B794F4]/20 px-3 py-2 text-sm font-semibold">Cadete</span>
       </div>
       {mensaje && <p role="status" className="mb-4 rounded-2xl border border-[#FF8F7A] p-4">{mensaje}</p>}
+      <DisponibilidadCadete />
       {!rutas.length && <section className="rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-6">
         <h2 className="text-xl font-bold">Todo listo para tu próxima vuelta</h2>
         <p className="mt-3 text-base text-[#765E73]">Cuando el local te asigne pedidos, aparecerán acá automáticamente.</p>

@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
 import { createClient } from "../../utils/supabase/client";
+import CerrarTurno from "./CerrarTurno";
+import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 
 type PedidoDashboard = {
   id: string;
@@ -35,27 +37,30 @@ export default function DashboardOperaciones() {
   const [pedidosCocina, setPedidosCocina] = useState<PedidoDashboard[]>([]);
   const [cadetes, setCadetes] = useState<CadeteDashboard[]>([]);
   const [rutasActivas, setRutasActivas] = useState<RutaDashboard[]>([]);
+  const [presentes, setPresentes] = useState<string[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [recomendacionesAbiertas, setRecomendacionesAbiertas] = useState(false);
   const [cargandoRecomendaciones, setCargandoRecomendaciones] = useState(false);
   const [recomendaciones, setRecomendaciones] = useState<RespuestaRecomendaciones | null>(null);
   const [errorRecomendaciones, setErrorRecomendaciones] = useState("");
+  const firmaDatos = useRef("");
 
   const cadetesDisponibles = useMemo(
-    () => cadetes.filter((cadete) => !rutasActivas.some((ruta) => ruta.courier_id === cadete.id)),
-    [cadetes, rutasActivas],
+    () => cadetes.filter((cadete) => presentes.includes(cadete.id) && !rutasActivas.some((ruta) => ruta.courier_id === cadete.id)),
+    [cadetes, rutasActivas, presentes],
   );
 
   const cargarDatos = useCallback(async () => {
     const supabase = createClient();
-    const [pedidos, cocina, perfiles, rutas] = await Promise.all([
+    const [pedidos, cocina, perfiles, rutas, presencia] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, delivery_address, delivery_latitude, delivery_longitude, zone, status").eq("status", "ready").order("created_at", { ascending: true }),
       supabase.from("orders").select("id").in("status", ["pending", "preparing"]),
       supabase.from("profiles").select("id, full_name").eq("role", "courier"),
       supabase.from("delivery_routes").select("courier_id, status").in("status", ["assigned", "on_route"]),
+      supabase.from("courier_shifts").select("courier_id").is("ended_at", null).eq("is_available", true),
     ]);
-    const cargaError = pedidos.error ?? cocina.error ?? perfiles.error ?? rutas.error;
+    const cargaError = pedidos.error ?? cocina.error ?? perfiles.error ?? rutas.error ?? presencia.error;
     if (cargaError) {
       setError("No se pudo cargar el resumen. Revisá la conexión e intentá actualizar.");
       setCargando(false);
@@ -65,18 +70,19 @@ export default function DashboardOperaciones() {
     setPedidosCocina((cocina.data ?? []) as PedidoDashboard[]);
     setCadetes((perfiles.data ?? []) as CadeteDashboard[]);
     setRutasActivas((rutas.data ?? []) as RutaDashboard[]);
+    setPresentes((presencia.data ?? []).map((s) => s.courier_id));
+    const firma = JSON.stringify([pedidos.data, cocina.data, perfiles.data, rutas.data, presencia.data]);
+    if (firmaDatos.current && firmaDatos.current !== firma) {
+      setRecomendaciones(null);
+      setErrorRecomendaciones("Cambió la actividad del local. Actualizá la recomendación para ver una propuesta vigente.");
+    }
+    firmaDatos.current = firma;
+    if (!pedidos.data?.length && !cocina.data?.length) setRecomendaciones(null);
     setError("");
     setCargando(false);
   }, []);
 
-  useEffect(() => {
-    const cargaInicial = window.setTimeout(() => void cargarDatos(), 0);
-    const intervalo = window.setInterval(() => void cargarDatos(), 15000);
-    return () => {
-      window.clearTimeout(cargaInicial);
-      window.clearInterval(intervalo);
-    };
-  }, [cargarDatos]);
+  useOperationalUpdates(cargarDatos);
 
   const puntosMapa = useMemo<PuntoMapa[]>(() => [
     {
@@ -111,6 +117,7 @@ export default function DashboardOperaciones() {
     setCargandoRecomendaciones(true);
     setErrorRecomendaciones("");
     try {
+      const firmaInicial = firmaDatos.current;
       const { data: { session } } = await createClient().auth.getSession();
       const response = await fetch("/api/rutas/optimizar", {
         method: "POST",
@@ -122,6 +129,7 @@ export default function DashboardOperaciones() {
       });
       const result = await response.json() as RespuestaRecomendaciones;
       if (!response.ok) throw new Error(result.error || "No se pudieron calcular las recomendaciones.");
+      if (firmaInicial !== firmaDatos.current) throw new Error("Los pedidos cambiaron mientras calculábamos. Volvé a actualizar la recomendación.");
       setRecomendaciones(result);
     } catch (error) {
       setErrorRecomendaciones(error instanceof Error ? error.message : "No se pudieron calcular las recomendaciones.");
@@ -139,23 +147,24 @@ export default function DashboardOperaciones() {
 
   return (
     <div className="space-y-8">
+      <CerrarTurno />
       {error && <p role="alert" className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4 text-sm">{error}</p>}
 
       <section aria-label="Resumen del turno" className="mb-1 grid grid-cols-3 gap-2 sm:gap-5">
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
-          <p className="text-[10px] leading-tight text-[#765E73] sm:text-sm">Pedidos listos</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Pedidos listos</p>
           <p className="mt-2 text-2xl font-bold sm:mt-3 sm:text-4xl">{cargando ? "—" : pedidosListos.length}</p>
-          <p className="mt-1 text-[10px] leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Esperando cadete</p>
+          <p className="mt-1 text-sm leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Esperando cadete</p>
         </div>
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
-          <p className="text-[10px] leading-tight text-[#765E73] sm:text-sm">En cocina</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">En cocina</p>
           <p className="mt-2 text-2xl font-bold text-[#B794F4] sm:mt-3 sm:text-4xl">{cargando ? "—" : pedidosCocina.length}</p>
-          <p className="mt-1 text-[10px] leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Pendientes o en preparación</p>
+          <p className="mt-1 text-sm leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Pendientes o en preparación</p>
         </div>
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
-          <p className="text-[10px] leading-tight text-[#765E73] sm:text-sm">Cadetes disponibles</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Cadetes disponibles</p>
           <p className="mt-2 text-2xl font-bold text-[#3A0F3D] sm:mt-3 sm:text-4xl">{cargando ? "—" : cadetesDisponibles.length}</p>
-          <p className="mt-1 text-[10px] leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Sin vuelta activa</p>
+          <p className="mt-1 text-sm leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Sin vuelta activa</p>
         </div>
       </section>
 
@@ -163,23 +172,23 @@ export default function DashboardOperaciones() {
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-xs font-semibold sm:text-lg">Pedidos listos en el mapa</h3>
-            <p className="mt-1 text-[10px] text-[#765E73] sm:text-sm">Todos los puntos listos para salir y el local como referencia para organizar la vuelta.</p>
+            <p className="mt-1 text-sm text-[#765E73] sm:text-sm">Todos los puntos listos para salir y el local como referencia para organizar la vuelta.</p>
           </div>
           <span className="rounded-full bg-[#FF8F7A]/25 px-3 py-1 text-sm font-semibold">{pedidosListos.length} listos</span>
         </div>
-        <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-2 sm:gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+        <div className="grid grid-cols-1 gap-2 sm:gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
           <div className="min-w-0">
             <MapaInteractivo puntos={puntosMapa} altura="h-[300px] sm:h-[420px] xl:h-[520px]" ajustarAPuntos etiqueta="Mapa con todos los pedidos listos y el local" />
           </div>
           <div className="min-w-0 overflow-hidden">
-            <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-[#765E73] sm:mb-3 sm:text-sm">Paradas listas</h4>
+            <h4 className="mb-2 text-sm font-semibold uppercase tracking-wide text-[#765E73] sm:mb-3 sm:text-sm">Paradas listas</h4>
             {pedidosListos.length === 0 ? <p className="rounded-lg bg-[#FAF7F1] p-4 text-sm text-[#765E73]">Todavía no hay pedidos listos.</p> : (
               <ol className="max-h-[300px] space-y-1 overflow-y-auto pr-0.5 sm:max-h-[520px] sm:space-y-2 sm:pr-1">
                 {pedidosListos.map((pedido) => (
                   <li key={pedido.id} className="rounded-lg border border-[#E8DCE7] bg-[#FAF7F1] p-1.5 sm:p-3">
-                    <strong className="block break-words text-[10px] leading-tight sm:text-sm">#{String(pedido.order_number).padStart(3, "0")} · {pedido.customer_name}</strong>
-                    <p className="mt-1 break-words text-[9px] leading-tight text-[#765E73] sm:text-xs">{pedido.zone} · {pedido.delivery_address}</p>
-                    {(!Number.isFinite(pedido.delivery_latitude) || !Number.isFinite(pedido.delivery_longitude)) && <p className="mt-1 text-[9px] text-[#B34F47] sm:text-xs">Sin ubicación</p>}
+                    <strong className="block break-words text-sm leading-tight sm:text-sm">#{String(pedido.order_number).padStart(3, "0")} · {pedido.customer_name}</strong>
+                    <p className="mt-1 break-words text-xs leading-tight text-[#765E73] sm:text-xs">{pedido.zone} · {pedido.delivery_address}</p>
+                    {(!Number.isFinite(pedido.delivery_latitude) || !Number.isFinite(pedido.delivery_longitude)) && <p className="mt-1 text-xs text-[#B34F47] sm:text-xs">Sin ubicación</p>}
                   </li>
                 ))}
               </ol>

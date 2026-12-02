@@ -184,7 +184,11 @@ export default function Pedidos() {
 
     void cargarRol();
     void cargarPedidos();
-    const { data: cambiosSesion } = supabase.auth.onAuthStateChange(() => {
+    let ultimoUsuario: string | null | undefined;
+    const { data: cambiosSesion } = supabase.auth.onAuthStateChange((_event, session) => {
+      const idUsuario = session?.user.id ?? null;
+      if (idUsuario === ultimoUsuario) return;
+      ultimoUsuario = idUsuario;
       // Run outside the auth callback so Supabase can release its session lock.
       window.setTimeout(() => { if (activo) { void cargarRol(); void cargarPedidos(); } }, 0);
     });
@@ -198,17 +202,13 @@ export default function Pedidos() {
       )
       .subscribe();
 
-    const intervalo = window.setInterval(() => void cargarPedidos(), 15000);
-    const alVolverALaPestana = () => {
-      if (document.visibilityState === "visible") void cargarPedidos();
-    };
-    document.addEventListener("visibilitychange", alVolverALaPestana);
+    const actualizarManualmente = () => { void cargarRol(); void cargarPedidos(); };
+    window.addEventListener("operaciones:actualizar", actualizarManualmente);
 
     return () => {
       activo = false;
       cambiosSesion.subscription.unsubscribe();
-      window.clearInterval(intervalo);
-      document.removeEventListener("visibilitychange", alVolverALaPestana);
+      window.removeEventListener("operaciones:actualizar", actualizarManualmente);
       void supabase.removeChannel(canal);
     };
   }, []);
@@ -436,7 +436,7 @@ export default function Pedidos() {
   };
 
   return (
-    <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 md:pb-10 lg:px-10">
+    <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 lg:pb-10 lg:px-10">
       <div className="mx-auto max-w-7xl">
       <SectionHeader eyebrow="Gestión de pedidos" title="Pedidos" description="Consultá y organizá los pedidos del restaurante." />
       {requiereSesion && !mostrarFormulario && <AvisoSesion />}
@@ -599,17 +599,17 @@ export default function Pedidos() {
 
       <section aria-label="Resumen de pedidos" className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-5">
-          <p className="text-[10px] leading-tight text-[#765E73] sm:text-sm">Total de pedidos</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Total de pedidos</p>
           <p className="mt-2 text-2xl font-bold sm:text-3xl">{totalPedidos}</p>
         </div>
 
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-5">
-          <p className="text-[10px] leading-tight text-[#765E73] sm:text-sm">En preparación</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">En preparación</p>
           <p className="mt-2 text-2xl font-bold text-amber-300 sm:text-3xl">{pedidosEnPreparacion}</p>
         </div>
 
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-5">
-          <p className="text-[10px] leading-tight text-[#765E73] sm:text-sm">Listos para salir</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Listos para salir</p>
           <p className="mt-2 text-2xl font-bold text-[#3A0F3D] sm:text-3xl">{pedidosListos}</p>
         </div>
       </section>
@@ -617,12 +617,12 @@ export default function Pedidos() {
       <section className="rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-3 sm:p-6">
         <div className="mb-4 sm:mb-6">
           <h2 className="text-lg font-semibold sm:text-xl">Listado de pedidos</h2>
-          <p className="mt-1 text-[10px] text-[#765E73] sm:text-sm">
+          <p className="mt-1 text-sm text-[#765E73] sm:text-sm">
             Pedidos compartidos entre los dispositivos del equipo.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-col sm:gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:flex sm:flex-col sm:gap-4">
           {mensajeError && (
             <p role="alert" className="col-span-full rounded-lg border border-red-900 bg-red-950/50 p-3 text-xs text-red-200 sm:p-4 sm:text-sm">
               {mensajeError}
@@ -639,19 +639,19 @@ export default function Pedidos() {
             >
               <div>
                 <p className="text-xs font-semibold sm:text-base">Pedido #{pedido.numero}</p>
-                <p className="mt-1 break-words text-[10px] leading-tight text-[#765E73] sm:text-sm">
+                <p className="mt-1 break-words text-sm leading-tight text-[#765E73] sm:text-sm">
                   {pedido.cliente} · {pedido.zona}
                 </p>
-                <p className="mt-1 text-[10px] font-medium leading-tight text-[#3A0F3D] sm:text-sm">
+                <p className="mt-1 text-sm font-medium leading-tight text-[#3A0F3D] sm:text-sm">
                   Envío: {pedido.costoEnvio === null ? "sin cotización" : `$U ${pedido.costoEnvio.toLocaleString("es-UY")}`}
                 </p>
-                <p className="mt-1 text-[10px] text-[#8A7788] sm:text-xs">
+                <p className="mt-1 text-sm text-[#8A7788] sm:text-xs">
                   Ingresado a las {pedido.hora}
                 </p>
               </div>
 
               <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-3">
-                <span className="rounded-full bg-[#F3EAF3] px-2 py-1 text-[10px] text-[#3A0F3D] sm:px-3 sm:text-sm">
+                <span className="rounded-full bg-[#F3EAF3] px-2 py-1 text-sm text-[#3A0F3D] sm:px-3 sm:text-sm">
                   {pedido.estado}
                 </span>
                 {puedeGestionarPedidos &&
@@ -660,7 +660,7 @@ export default function Pedidos() {
                     type="button"
                     onClick={() => marcarPedidoListo(pedido.id)}
                     disabled={pedidoActualizando === pedido.id}
-                    className="min-h-9 rounded-lg bg-[#FF8F7A] px-2 py-1.5 text-[10px] font-semibold leading-tight text-[#3A0F3D] hover:opacity-90 sm:px-4 sm:py-2 sm:text-sm"
+                    className="min-h-12 rounded-lg bg-[#FF8F7A] px-2 py-1.5 text-sm font-semibold leading-tight text-[#3A0F3D] hover:opacity-90 sm:px-4 sm:py-2 sm:text-sm"
                   >
                     {pedidoActualizando === pedido.id ? "Actualizando…" : "Marcar listo para salir"}
                   </button>
