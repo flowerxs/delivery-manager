@@ -29,6 +29,7 @@ export default function MapaCadetes({
         detalle: `Actualizado ${new Date(ubicacion.updated_at).toLocaleTimeString("es-UY", {
           hour: "2-digit",
           minute: "2-digit",
+          second: "2-digit",
         })}`,
       })),
     [nombres, ubicaciones],

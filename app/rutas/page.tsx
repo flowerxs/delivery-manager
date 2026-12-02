@@ -117,6 +117,8 @@ export default function Rutas() {
   const [mensaje, setMensaje] = useState("");
   const [rutaGpsId, setRutaGpsId] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const gpsGeneracionRef = useRef(0);
+  const envioGpsRef = useRef(false);
   const ultimaPosicionEnviadaRef = useRef<PosicionEnviada | null>(null);
   const usuarioIdRef = useRef<string | null>(null);
   const solicitudOptimizacionRef = useRef(0);
@@ -179,7 +181,7 @@ export default function Rutas() {
       if (posiciones.error) {
         setGpsDisponible(false);
         setUbicaciones([]);
-        setGpsMensaje("Todavía falta preparar la tabla de ubicaciones en Supabase.");
+        setGpsMensaje(errorTexto(posiciones.error, "No se pudo actualizar la ubicación de los cadetes. Revisá la conexión y los permisos de ubicación en Supabase."));
       } else {
         setGpsDisponible(true);
         setUbicaciones((posiciones.data ?? []) as UbicacionCadete[]);
@@ -197,7 +199,7 @@ export default function Rutas() {
       }
       if (posicionCadete.error) {
         setGpsDisponible(false);
-        setGpsMensaje("Todavía falta preparar la tabla de ubicaciones en Supabase.");
+        setGpsMensaje(errorTexto(posicionCadete.error, "No se pudo consultar el último envío de ubicación. Revisá la conexión y los permisos de ubicación en Supabase."));
       } else {
         setGpsDisponible(true);
         setUltimaPosicion((posicionCadete.data ?? null) as UltimaPosicion);
@@ -210,7 +212,7 @@ export default function Rutas() {
 
   useEffect(() => {
     const cargaInicial = window.setTimeout(() => void cargarDatos(), 0);
-    const timer = window.setInterval(() => void cargarDatos(), 10000);
+    const timer = window.setInterval(() => void cargarDatos(), 5000);
     const refrescarAlVolver = () => {
       if (document.visibilityState === "visible") void cargarDatos();
     };
@@ -223,6 +225,7 @@ export default function Rutas() {
   }, [cargarDatos]);
 
   useEffect(() => () => {
+    gpsGeneracionRef.current += 1;
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
@@ -360,17 +363,22 @@ export default function Rutas() {
     const supabase = createClient();
     const idCadete = usuarioId;
     const routeId = ruta.id;
+    const generacion = ++gpsGeneracionRef.current;
+    envioGpsRef.current = false;
     watchIdRef.current = navigator.geolocation.watchPosition(
       (position) => {
+        if (generacion !== gpsGeneracionRef.current || envioGpsRef.current) return;
         const latitude = position.coords.latitude;
         const longitude = position.coords.longitude;
         const now = Date.now();
         const ultima = ultimaPosicionEnviadaRef.current;
-        const seMovio = ultima ? distanciaMetros(ultima, latitude, longitude) >= 25 : true;
+        const seMovio = ultima ? distanciaMetros(ultima, latitude, longitude) >= 5 : true;
+        if (ultima && now - ultima.sentAt < 5000) return;
         if (ultima && now - ultima.sentAt < 30000 && !seMovio) return;
 
-        ultimaPosicionEnviadaRef.current = { latitude, longitude, sentAt: now };
+        envioGpsRef.current = true;
         void (async () => {
+          try {
           const { error } = await supabase.from("courier_locations").upsert({
             courier_id: idCadete,
             route_id: routeId,
@@ -382,33 +390,48 @@ export default function Rutas() {
             updated_at: new Date().toISOString(),
           }, { onConflict: "courier_id" });
           if (error) {
-            if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
-            watchIdRef.current = null;
+            if (generacion !== gpsGeneracionRef.current) return;
             setGpsActivo(false);
             setGpsIniciando(false);
-            setGpsMensaje(errorTexto(error, "No se pudo enviar la ubicación al local."));
+            setGpsMensaje(errorTexto(error, "No se pudo enviar la ubicación al local. Se reintentará con la próxima lectura del GPS."));
             return;
           }
+          if (generacion !== gpsGeneracionRef.current) return;
+          ultimaPosicionEnviadaRef.current = { latitude, longitude, sentAt: now };
           setGpsActivo(true);
           setGpsIniciando(false);
           setGpsMensaje("GPS activo: el local puede ver tu ubicación durante esta vuelta.");
           setUltimaPosicion({ route_id: routeId, updated_at: new Date().toISOString() });
+          } catch {
+            if (generacion === gpsGeneracionRef.current) {
+              setGpsActivo(false);
+              setGpsIniciando(false);
+              setGpsMensaje("Se perdió la conexión. Se reintentará con la próxima lectura del GPS.");
+            }
+          } finally {
+            if (generacion === gpsGeneracionRef.current) envioGpsRef.current = false;
+          }
         })();
       },
       (error) => {
-        if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
+        if (generacion !== gpsGeneracionRef.current) return;
+        if (error.code === error.PERMISSION_DENIED) {
+          if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
+          watchIdRef.current = null;
+        }
         setGpsActivo(false);
         setGpsIniciando(false);
         setGpsMensaje(error.code === error.PERMISSION_DENIED
           ? "No se dio permiso de ubicación. Permitilo en el teléfono para que el local pueda ver el recorrido."
-          : "El teléfono no pudo obtener la ubicación. Revisá que el GPS esté encendido e intentá de nuevo.");
+          : "Esperando una nueva señal GPS. Mantené la app visible y revisá que la ubicación precisa esté activada.");
       },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     );
   };
 
   const detenerCompartirUbicacion = async (routeId?: string) => {
+    gpsGeneracionRef.current += 1;
+    envioGpsRef.current = false;
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
@@ -482,6 +505,8 @@ export default function Rutas() {
       gps={(ruta) => <div className="mt-4 rounded-2xl border border-[#E8DCE7] p-4 text-sm">
         <p role="status">{gpsActivo && rutaGpsId === ruta.id ? "Ubicación compartida con el local" : "Compartí tu ubicación con el local durante la vuelta."}</p>
         {gpsMensaje && <p className="mt-2" role="status">{gpsMensaje}</p>}
+        {ultimaPosicion?.route_id === ruta.id && <p className="mt-2">Último envío confirmado: {new Date(ultimaPosicion.updated_at).toLocaleTimeString("es-UY")}.</p>}
+        <p className="mt-2">El seguimiento requiere mantener esta app visible. Al abrir otra app o bloquear el celular, el navegador puede pausar el GPS.</p>
         <button type="button" disabled={gpsIniciando || !gpsDisponible} className="mt-3 min-h-14 w-full rounded-xl border border-[#B794F4] px-4 py-3 font-semibold disabled:opacity-50"
           onClick={() => gpsActivo && rutaGpsId === ruta.id ? void detenerCompartirUbicacion(ruta.id) : iniciarCompartirUbicacion(ruta)}>
           {gpsIniciando ? "Esperando permiso…" : gpsActivo && rutaGpsId === ruta.id ? "Dejar de compartir ubicación" : "Compartir ubicación"}
