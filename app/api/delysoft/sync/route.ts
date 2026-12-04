@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     }
     // Only exact locations are accepted automatically. A bad address cannot stop new orders.
     const { data: unlocated, error: locationQueueError } = await db.from("delysoft_order_imports")
-      .select("source_id,orders!inner(id,delivery_address,delivery_latitude,status)").eq("disposition", "imported")
+      .select("source_id,orders!inner(id,delivery_address,delivery_latitude,status)").eq("disposition", "imported").eq("orders.fulfillment_type", "delivery").is("orders.deleted_at", null)
       .or("delivery_latitude.is.null,delivery_longitude.is.null,delivery_fee.is.null,delivery_zone_id.is.null", { referencedTable: "orders" }).in("orders.status", ["preparing", "ready"])
       .order("location_attempted_at", { ascending: true, nullsFirst: true }).order("source_id", { ascending: true }).limit(3);
     // Rotate attempts so a few ambiguous addresses cannot block the rest of the queue.
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
         }
       } catch { /* Staff can select the address manually. Retry on a later source consultation. */ }
     }));
-    const { data: review, count: needsReview } = await db.from("delysoft_order_imports").select("source_id,orders(delysoft_order_number)", { count: "exact" }).eq("disposition", "review").not("order_id", "is", null).limit(20);
+    const { data: review, count: needsReview } = await db.from("delysoft_order_imports").select("source_id,orders!inner(delysoft_order_number)", { count: "exact" }).eq("disposition", "review").eq("orders.fulfillment_type", "delivery").is("orders.deleted_at", null).not("order_id", "is", null).limit(20);
     const reviewNumbers = (review ?? []).flatMap((item) => {
       const order = item.orders as unknown as { delysoft_order_number: number } | null;
       return order ? [order.delysoft_order_number] : [];

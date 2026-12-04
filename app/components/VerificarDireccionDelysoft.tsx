@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
+import { delysoftAddressParts } from "../../utils/delysoft-address";
 
 type Suggestion = { placeId: string; label: string; detail: string };
 export default function VerificarDireccionDelysoft({ id, address, number }: { id: string; address: string; number: string }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState(address.replace(/^\s*\[entrega\]\s*/i, ""));
+  const [query, setQuery] = useState(() => delysoftAddressParts(address)?.query ?? address.replace(/^\s*\[entrega\]\s*/i, ""));
   const [search, setSearch] = useState<{ sessionId: string; searchId: string; suggestions: Suggestion[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

@@ -1,6 +1,7 @@
 import { callMisushiTool } from "../../../utils/misushi-mcp";
 import { createClient } from "../../../utils/supabase/server";
 import { SUPABASE_JWKS } from "../../../utils/supabase/jwks";
+import { delysoftAddressParts } from "../../../utils/delysoft-address";
 
 const LOCAL = "MISUSHI_MVD";
 
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
       }
       const result = await callMisushiTool<SearchResult>("buscar_direccion_envios", {
         local: LOCAL,
-        direccion: query,
+        direccion: delysoftAddressParts(query)?.query ?? query,
       });
       return Response.json(
         {

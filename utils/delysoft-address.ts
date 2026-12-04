@@ -1,39 +1,121 @@
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
-type Quote = { direccion?: { latitude?: number; longitude?: number; approximate?: boolean; quoteable?: boolean; zone?: { id: string; name: string; fee: number } | null } };
+type Quote = { direccion?: { label?: string; latitude?: number; longitude?: number; approximate?: boolean; quoteable?: boolean; zone?: { id: string; name: string; fee: number } | null } };
+const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "bulevar", "boulevard", "bv", "bvar", "bvr", "blvr",
+  "doctor", "doctora", "dr", "dra", "general", "gral", "coronel", "cnel", "camino", "cno", "pasaje", "pje", "rambla", "rbla",
+  "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
+// Whole-street aliases from the Misushi guide. Never replace substrings of names.
+const STREET_ALIASES: Record<string, string> = {
+  "18": "Avenida 18 de Julio", "18 julio": "Avenida 18 de Julio", "18 de julio": "Avenida 18 de Julio",
+  "8": "Avenida 8 de Octubre", "8 octubre": "Avenida 8 de Octubre", "8 de octubre": "Avenida 8 de Octubre",
+  "la herrera": "Avenida Luis Alberto de Herrera", "l a herrera": "Avenida Luis Alberto de Herrera",
+  "l a de herrera": "Avenida Luis Alberto de Herrera", "luis alberto herrera": "Avenida Luis Alberto de Herrera",
+  "luis alberto de herrera": "Avenida Luis Alberto de Herrera",
+  "propios": "Bulevar José Batlle y Ordóñez", "batlle ordonez": "Bulevar José Batlle y Ordóñez",
+  "batlle y ordonez": "Bulevar José Batlle y Ordóñez",
+  "bvar artigas": "Bulevar General Artigas", "bulevar artigas": "Bulevar General Artigas",
+  "av italia": "Avenida Italia", "av rivera": "Avenida General Fructuoso Rivera",
+  "av brasil": "Avenida Brasil", "av millan": "Avenida Millán", "av agraciada": "Avenida Agraciada",
+  "av garzon": "Avenida Eugenio Garzón", "echeverrianza": "Echevarriarza",
+};
+function aliasStreet(value: string) {
+  const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+  return STREET_ALIASES[key] ?? value;
+}
 function street(value: string) {
-  const tokens = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const tokens = aliasStreet(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/);
   // Optional street prefixes differ between tickets and Google's official labels.
   // Strip prefixes only at the start; never remove parts of a person's name.
-  const prefixes = new Set(["calle", "c", "avenida", "av", "bulevar", "boulevard", "bv", "bvar", "bvr",
-    "doctor", "doctora", "dr", "dra", "general", "gral", "coronel", "cnel"]);
-  while (tokens.length > 1 && prefixes.has(tokens[0])) tokens.shift();
-  const normalized = tokens.map((token) => token === "fco" ? "francisco" : token).join(" ");
+  while (tokens.length && PREFIXES.has(tokens[0])) tokens.shift();
+  const abbreviations: Record<string, string> = { fco: "francisco", frco: "francisco", rep: "republica", repca: "republica" };
+  const normalized = tokens.map((token) => abbreviations[token] ?? token).join(" ");
   // Verified ticket shorthand for the same Montevideo street, not a general surname/fuzzy match.
   return normalized === "pouey" ? "enrique pouey" : normalized;
 }
-function addressParts(value: string) {
-  const cleaned = value.replace(/^\s*\[entrega\]\s*/i, "").trim();
-  const match = cleaned.match(/^(.+?)\s+(\d{1,5})(?=\s*[/,·]|\s+(?:entre|apto\b|apartamento\b)|\s*$)/i);
-  return match ? { street: street(match[1]), number: match[2], query: `${match[1]} ${match[2]}, Montevideo` } : null;
+export function delysoftAddressParts(value: string) {
+  const cleaned = value.replace(/^\s*\[entrega\]\s*/i, "").replace(/\s+/g, " ").trim();
+  if (/\bs\s*\/\s*n\b|\bsin\s+(?:n[uú]mero|puerta|numeraci[oó]n)\b/i.test(cleaned)) return null;
+  for (const match of cleaned.matchAll(/\d{1,5}(?!\d)/g)) {
+    const index = match.index!;
+    if (index && /\d/.test(cleaned[index - 1])) continue;
+    const originalStreet = cleaned.slice(0, index).replace(/(?:^|\s)(?:n(?:ro|[uú]m(?:ero)?)?\.?|n[º°])\s*$/i, "").trim();
+    if (originalStreet.includes("/") || /(?:^|\s)(?:apartamentos?|apartment|apart|departamento|depto|dpto|dto|unidad|unit|aptos?|apt|ap|piso)\.?\s*[:#º°-]?\s*[a-z]?$/i.test(originalStreet)) return null;
+    const normalizedStreet = street(originalStreet);
+    // Numeric street names such as 18 de Julio and Calle 12 remain street names.
+    if (!normalizedStreet) continue;
+    if (Number(match[0]) === 0) return null;
+    let tail = cleaned.slice(index + match[0].length);
+    const bis = tail.match(/^\s*[-(]?\s*bis\.?\s*\)?(?=\s|\/|,|;|·|$|(?:apto|apt)\.?\d)/i);
+    if (bis) tail = tail.slice(bis[0].length);
+    const remainder = tail.replace(/^[\s,;·.-]+/, "");
+    const apartment = /^(?:\/|#\s*\S|\(?\s*(?:apartamentos?|apartment|apart|departamento|depto|dpto|dto|unidad|unit|aptos?|apt|ap|piso|local|interior|torre|bloque|block)\.?(?=$|\s|[:#º°-]|\d|[a-z](?:\d|$)))/i.test(remainder);
+    const instructions = /^(?:entre|esq(?:uina)?\.?|casi|piso|torre|bloque|block|casa|fondo|frente|port[oó]n|Montevideo|Uruguay|Departamento)\b/i.test(remainder);
+    const postalCity = /^\d{5}\s+Montevideo\b/i.test(remainder);
+    const locality = /^[,;·]/.test(tail.trimStart()) && !/\d/.test(remainder);
+    // Never reinterpret a second unexplained door number as the real door.
+    if (remainder && !apartment && !instructions && !postalCity && !locality) return null;
+    const number = `${Number(match[0])}${bis ? " bis" : ""}`;
+    return { street: normalizedStreet, number, query: `${aliasStreet(originalStreet)} ${number}, Montevideo` };
+  }
+  return null;
 }
 
-/** Only choose a single exact street + door match. Apartments/instructions stay on the saved order. */
+/** One bounded typing error in a long word; numbers can never be corrected this way. */
+function oneEditApart(a: string, b: string) {
+  if (Math.min(a.length, b.length) < 5 || /\d/.test(a + b) || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1)
+    || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+function sameStreet(a: string, b: string) {
+  if (a === b) return true;
+  const left = a.split(" ").filter((token) => !["de", "del"].includes(token));
+  const right = b.split(" ").filter((token) => !["de", "del"].includes(token));
+  if (left.length !== right.length) {
+    // Shortened names may omit leading given names, not change numeric street names.
+    // The caller still requires one unique precise place with the SAME door.
+    if (left.filter((word) => /\d/.test(word)).join(" ") !== right.filter((word) => /\d/.test(word)).join(" ")) return false;
+    const shorter = left.length < right.length ? left : right;
+    const longer = left.length < right.length ? right : left;
+    return shorter.some((word) => /^[a-z]{6,}$/.test(word))
+      && shorter.every((word, index) => word === longer[longer.length - shorter.length + index]);
+  }
+  let anchors = 0, edits = 0;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] === right[i]) { if (left[i].length >= 4 && !/\d/.test(left[i])) anchors++; continue; }
+    if ((/^[a-z]$/.test(left[i]) && right[i].startsWith(left[i])) || (/^[a-z]$/.test(right[i]) && left[i].startsWith(right[i]))) continue;
+    if (!oneEditApart(left[i], right[i]) || ++edits > 1) return false;
+  }
+  return anchors > 0;
+}
+
+/** Choose one unambiguous street variant and the exact door, including BIS. Keep the original ticket intact. */
 export async function locateDelysoftAddress(address: string, call: Call) {
-  const expected = addressParts(address);
+  const expected = delysoftAddressParts(address);
   if (!expected) return null;
   const search = await call("buscar_direccion_envios", { local: "MISUSHI_MVD", direccion: expected.query }) as {
     sesion_id?: string; busqueda_id?: string; sugerencias?: { placeId: string; label: string }[];
   };
   if (!search.sesion_id || !search.busqueda_id || !Array.isArray(search.sugerencias)) return null;
-  const exact = search.sugerencias.filter((item) => {
+  const candidates = [...new Map(search.sugerencias.map((item) => [item.placeId, item])).values()].filter((item) => {
     if (typeof item.label !== "string" || typeof item.placeId !== "string") return false;
-    const candidate = addressParts(item.label);
-    return candidate?.street === expected.street && candidate?.number === expected.number;
+    const candidate = delysoftAddressParts(item.label);
+    return candidate?.number === expected.number;
   });
-  if (exact.length !== 1) return null;
-  const result = await call("cotizar_direccion_envios", { local: "MISUSHI_MVD", sesion_id: search.sesion_id, busqueda_id: search.busqueda_id, lugar_id: exact[0].placeId }) as Quote;
+  const exact = candidates.filter((item) => delysoftAddressParts(item.label)?.street === expected.street);
+  const matching = exact.length ? exact : candidates.filter((item) => sameStreet(expected.street, delysoftAddressParts(item.label)!.street));
+  if (matching.length !== 1) return null;
+  const selected = delysoftAddressParts(matching[0].label)!;
+  const result = await call("cotizar_direccion_envios", { local: "MISUSHI_MVD", sesion_id: search.sesion_id, busqueda_id: search.busqueda_id, lugar_id: matching[0].placeId }) as Quote;
   const point = result?.direccion;
+  // Details must not silently turn a BIS door into its neighbouring ordinary door.
+  if (point?.label) {
+    const confirmed = delysoftAddressParts(point.label);
+    if (!confirmed || confirmed.number !== expected.number || !sameStreet(confirmed.street, selected.street)) return null;
+  }
   if (!point || point.approximate !== false || point.quoteable !== true || !point.zone
     || typeof point.latitude !== "number" || !(point.latitude >= -35.1 && point.latitude <= -34.5)
     || typeof point.longitude !== "number" || !(point.longitude >= -56.6 && point.longitude <= -55.7)

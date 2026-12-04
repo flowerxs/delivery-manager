@@ -41,9 +41,9 @@ export default function CerrarTurno() {
     try {
       const db = createClient();
       const resultados = await Promise.all([
-        db.from("orders").select("id", { count: "exact", head: true }),
-        db.from("orders").select("id", { count: "exact", head: true }).in("status", ["pending", "preparing"]),
-        db.from("orders").select("id", { count: "exact", head: true }).neq("status", "delivered"),
+        db.from("orders").select("id", { count: "exact", head: true }).is("deleted_at", null),
+        db.from("orders").select("id", { count: "exact", head: true }).is("deleted_at", null).in("status", ["pending", "preparing"]),
+        db.from("orders").select("id", { count: "exact", head: true }).is("deleted_at", null).neq("status", "delivered"),
         db.from("delivery_routes").select("id", { count: "exact", head: true }).in("status", ["assigned", "on_route"]),
         db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1),
       ]);

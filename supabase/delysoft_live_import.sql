@@ -31,6 +31,21 @@ alter table public.delysoft_order_imports enable row level security;
 alter table public.delysoft_sync_state enable row level security;
 revoke all on public.delysoft_order_imports, public.delysoft_sync_state from public, anon, authenticated;
 grant select on public.delysoft_order_imports, public.delysoft_sync_state to authenticated;
+
+-- Local decisions survive source revisions and operating-shift cleanup.
+create table if not exists public.order_local_overrides (
+  order_id uuid primary key,
+  source_id bigint unique,
+  handling text not null check (handling in ('pickup','deleted')),
+  changed_by uuid not null,
+  changed_at timestamptz not null default clock_timestamp()
+);
+alter table public.order_local_overrides enable row level security;
+revoke all on public.order_local_overrides from public, anon, authenticated;
+grant select on public.order_local_overrides to authenticated;
+drop policy if exists operations_read_order_overrides on public.order_local_overrides;
+create policy operations_read_order_overrides on public.order_local_overrides for select to authenticated
+using ((select private.current_user_role()) in ('admin','operations'));
 drop policy if exists operations_read_delysoft_imports on public.delysoft_order_imports;
 create policy operations_read_delysoft_imports on public.delysoft_order_imports for select to authenticated
 using ((select private.current_user_role()) in ('admin', 'operations'));
@@ -81,6 +96,8 @@ begin
     -- Delysoft sends local wall time without an offset. Never reload yesterday's orders.
     if v_date::date <> (clock_timestamp() at time zone 'America/Montevideo')::date
        or v_date > (clock_timestamp() at time zone 'America/Montevideo') + interval '5 minutes' then continue; end if;
+    if exists(select 1 from public.order_local_overrides h where h.source_id=v_id
+      and (h.handling='deleted' or not exists(select 1 from public.orders o where o.id=h.order_id))) then continue; end if;
     select * into v_old from public.delysoft_order_imports where source_id = v_id;
     if found and (v_old.revision > v_revision or (v_old.revision = v_revision and v_old.disposition <> 'review')) then continue; end if;
     if v_old.source_id is not null and v_old.order_id is null and v_old.disposition in ('imported','closed','review') then

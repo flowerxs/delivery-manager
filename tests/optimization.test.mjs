@@ -9,9 +9,9 @@ import { compareOrderAge } from "../utils/order-age.ts";
 
 const source = await readFile(new URL("../app/api/rutas/optimizar/route.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const order = (id, status = "ready") => ({ id, status, order_number: Number(id.replace(/\D/g, "")) || 1, customer_name: "Test", delivery_address: "Test street", delivery_latitude: -34.9, delivery_longitude: -56.16, zone: "Test", created_at: new Date(Date.UTC(2026,11,4,12,Number(id.replace(/\D/g,""))||0)).toISOString() });
+const order = (id, status = "ready") => ({ id, status, fulfillment_type: "delivery", deleted_at: null, order_number: Number(id.replace(/\D/g, "")) || 1, customer_name: "Test", delivery_address: "Test street", delivery_latitude: -34.9, delivery_longitude: -56.16, zone: "Test", created_at: new Date(Date.UTC(2026,11,4,12,Number(id.replace(/\D/g,""))||0)).toISOString() });
 
-async function calculate(ids, { busy = false, assigned = false, role = "operations", readyCount = 3, missingPoint = false, reverseQueue = false, preferClose = false, skipOldest = false } = {}) {
+async function calculate(ids, { busy = false, assigned = false, role = "operations", readyCount = 3, missingPoint = false, reverseQueue = false, preferClose = false, skipOldest = false, excludedOrders = false } = {}) {
   const couriers = ["a", "b", "c"].map((id) => ({ id, full_name: `Cadete ${id}`, role: "courier" }));
   const tables = {
     profiles: couriers,
@@ -23,6 +23,7 @@ async function calculate(ids, { busy = false, assigned = false, role = "operatio
   // The oldest delivery is farther away; a geographic-only engine would drop it.
   if(preferClose) tables.orders[0].delivery_longitude=-56.4;
   if(reverseQueue) tables.orders.reverse();
+  if(excludedOrders) tables.orders.push({...order("pickup"),fulfillment_type:"pickup"},{...order("deleted"),deleted_at:"2026-12-04T12:00:00Z"},{...order("pickup-kitchen","preparing"),fulfillment_type:"pickup"},{...order("deleted-kitchen","preparing"),deleted_at:"2026-12-04T12:00:00Z"});
   function query(table) {
     const filters = [];
     const q = {
@@ -116,6 +117,14 @@ test("a large queue yields a proposed batch and leaves the rest waiting", async 
   assert.equal(result.status, 200);
   assert.equal(result.data.routes[0].stops.length, 4);
   assert.equal(result.data.unassigned.length, 22);
+});
+
+test("pickup and deleted orders never enter routes, waiting stops or kitchen recommendations",async()=>{
+  const result=await calculate(["a"],{readyCount:3,excludedOrders:true});
+  assert.equal(result.status,200);
+  const represented=[...result.data.routes.flatMap(r=>r.stops),...result.data.unassigned,...result.data.recommendations.map(r=>r.order)];
+  assert.ok(represented.every(p=>!p.id.startsWith("pickup")&&!p.id.startsWith("deleted")));
+  assert.equal(result.data.routes[0].stops.length,3);
 });
 test("two ready orders wait; a kitchen order can complete a feasible group",async()=>{
   const result=await calculate(["a"],{readyCount:2});

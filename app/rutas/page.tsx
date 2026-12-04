@@ -180,8 +180,8 @@ export default function Rutas() {
 
     if (rolActual === "admin" || rolActual === "operations") {
       const [pedidos, pendientes, perfiles, rutasActivas, posiciones, turnos] = await Promise.all([
-        supabase.from("orders").select(pedidoRutaSelect).eq("status", "ready").order("created_at", { ascending: true }),
-        supabase.from("orders").select(pedidoRutaSelect).in("status", ["pending", "preparing"]).order("created_at", { ascending: true }),
+        supabase.from("orders").select(pedidoRutaSelect).eq("status", "ready").eq("fulfillment_type", "delivery").is("deleted_at", null).order("created_at", { ascending: true }),
+        supabase.from("orders").select(pedidoRutaSelect).in("status", ["pending", "preparing"]).eq("fulfillment_type", "delivery").is("deleted_at", null).order("created_at", { ascending: true }),
         supabase.from("profiles").select("id, full_name").eq("role", "courier").order("full_name"),
         supabase.from("delivery_routes").select(rutaSelect).in("status", ["assigned", "on_route"]).order("created_at", { ascending: false }),
         supabase.from("courier_locations").select("courier_id, route_id, latitude, longitude, accuracy_meters, updated_at"),

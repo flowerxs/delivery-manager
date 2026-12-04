@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
 import ConexionDelysoftDemo from "../components/ConexionDelysoftDemo";
 import VerificarDireccionDelysoft from "../components/VerificarDireccionDelysoft";
+import GestionarPedido from "../components/GestionarPedido";
 import { createClient } from "../../utils/supabase/client";
 import { registerManualRefresh } from "../../utils/supabase/manual-refresh";
 
@@ -11,6 +12,8 @@ type EstadoPedido = "Pendiente" | "Preparando" | "Listo" | "Asignado" | "En cami
 
 type Pedido = {
   id: string;
+  retira: boolean;
+  eliminado: boolean;
   verificarDireccion: boolean;
   numero: string;
   cliente: string;
@@ -37,6 +40,8 @@ type PedidoDeBase = {
   delivery_fee: number | string | null;
   status: string;
   created_at: string;
+  fulfillment_type?: "delivery" | "pickup";
+  deleted_at?: string | null;
 };
 
 type SugerenciaDireccion = {
@@ -63,7 +68,9 @@ const estadoDeBase: Record<string, EstadoPedido> = {
 function convertirPedido(fila: PedidoDeBase): Pedido {
   return {
     id: fila.id,
-    verificarDireccion: fila.delysoft_order_number != null && (fila.delivery_latitude == null || fila.delivery_longitude == null || fila.delivery_fee == null),
+    retira: fila.fulfillment_type === "pickup",
+    eliminado: Boolean(fila.deleted_at),
+    verificarDireccion: fila.fulfillment_type !== "pickup" && !fila.deleted_at && fila.delysoft_order_number != null && (fila.delivery_latitude == null || fila.delivery_longitude == null || fila.delivery_fee == null),
     numero: String(fila.delysoft_order_number ?? fila.order_number).padStart(3, "0"),
     cliente: fila.customer_name,
     telefono: fila.customer_phone ?? "",
@@ -103,6 +110,7 @@ export default function Pedidos() {
   const [zonaId, setZonaId] = useState<string | null>(null);
   const [costoEnvio, setCostoEnvio] = useState<number | null>(null);
   const [listaPedidos, setListaPedidos] = useState<Pedido[]>([]);
+  const [mostrarEliminados, setMostrarEliminados] = useState(false);
   const [rolUsuario, setRolUsuario] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -119,12 +127,15 @@ export default function Pedidos() {
     return session.access_token;
   }
 
-  const totalPedidos = listaPedidos.length;
-  const pedidosEnPreparacion = listaPedidos.filter(
+  const pedidosActivos = listaPedidos.filter((pedido) => !pedido.eliminado);
+  const pedidosEliminados = listaPedidos.filter((pedido) => pedido.eliminado);
+  const pedidosVisibles = mostrarEliminados ? pedidosEliminados : pedidosActivos;
+  const totalPedidos = pedidosActivos.length;
+  const pedidosEnPreparacion = pedidosActivos.filter(
     (pedido) => pedido.estado === "Preparando",
   ).length;
-  const pedidosListos = listaPedidos.filter(
-    (pedido) => pedido.estado === "Listo",
+  const pedidosListos = pedidosActivos.filter(
+    (pedido) => pedido.estado === "Listo" && !pedido.retira,
   ).length;
   const puedeGestionarPedidos =
     rolUsuario === "admin" || rolUsuario === "operations";
@@ -629,7 +640,7 @@ export default function Pedidos() {
 
       <section className="rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-3 sm:p-6">
         <div className="mb-4 sm:mb-6">
-          <h2 className="text-lg font-semibold sm:text-xl">Listado de pedidos</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold sm:text-xl">{mostrarEliminados ? "Pedidos eliminados" : "Listado de pedidos"}</h2>{puedeGestionarPedidos && <button type="button" onClick={() => setMostrarEliminados(!mostrarEliminados)} className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold">{mostrarEliminados ? "Ver pedidos activos" : `Eliminados (${pedidosEliminados.length})`}</button>}</div>
           <p className="mt-1 text-sm text-[#765E73] sm:text-sm">
             Pedidos compartidos entre los dispositivos del equipo.
           </p>
@@ -642,10 +653,10 @@ export default function Pedidos() {
             </p>
           )}
           {cargando && <p className="col-span-full text-xs text-[#765E73] sm:text-sm">Cargando pedidos…</p>}
-          {!cargando && listaPedidos.length === 0 && !mensajeError && (
-            <p className="col-span-full text-xs text-[#765E73] sm:text-sm">Todavía no hay pedidos registrados.</p>
+          {!cargando && pedidosVisibles.length === 0 && !mensajeError && (
+            <p className="col-span-full text-xs text-[#765E73] sm:text-sm">{mostrarEliminados ? "No hay pedidos eliminados." : "Todavía no hay pedidos registrados."}</p>
           )}
-          {listaPedidos.map((pedido) => (
+          {pedidosVisibles.map((pedido) => (
             <div
               key={pedido.id}
               className="flex min-w-0 flex-col items-start justify-between gap-2 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2.5 sm:flex-row sm:items-center sm:gap-4 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:px-0 sm:pb-4 sm:last:border-0"
@@ -656,7 +667,7 @@ export default function Pedidos() {
                   {pedido.cliente} · {pedido.zona}
                 </p>
                 <p className="mt-1 text-sm font-medium leading-tight text-[#3A0F3D] sm:text-sm">
-                  Envío: {pedido.costoEnvio === null ? "sin cotización" : `$U ${pedido.costoEnvio.toLocaleString("es-UY")}`}
+                  {pedido.retira ? "Retira en el local · Sin envío" : `Envío: ${pedido.costoEnvio === null ? "sin cotización" : `$U ${pedido.costoEnvio.toLocaleString("es-UY")}`}`}
                 </p>
                 <p className="mt-1 text-sm text-[#8A7788] sm:text-xs">
                   Ingresado a las {pedido.hora}
@@ -664,11 +675,11 @@ export default function Pedidos() {
               </div>
 
               <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-3">
-                {puedeGestionarPedidos && pedido.verificarDireccion && !["Asignado", "En camino", "Entregado"].includes(pedido.estado) && <VerificarDireccionDelysoft id={pedido.id} address={pedido.direccion} number={pedido.numero} />}
+                {puedeGestionarPedidos && !pedido.eliminado && pedido.verificarDireccion && !["Asignado", "En camino", "Entregado"].includes(pedido.estado) && <VerificarDireccionDelysoft id={pedido.id} address={pedido.direccion} number={pedido.numero} />}
                 <span className="rounded-full bg-[#F3EAF3] px-2 py-1 text-sm text-[#3A0F3D] sm:px-3 sm:text-sm">
-                  {pedido.estado}
+                  {pedido.eliminado ? "Eliminado" : pedido.estado === "Listo" && pedido.retira ? "Listo para retirar" : pedido.estado}
                 </span>
-                {puedeGestionarPedidos &&
+                {puedeGestionarPedidos && !pedido.eliminado &&
                   (pedido.estado === "Pendiente" || pedido.estado === "Preparando") && (
                   <button
                     type="button"
@@ -676,9 +687,10 @@ export default function Pedidos() {
                     disabled={pedidoActualizando === pedido.id}
                     className="min-h-12 rounded-lg bg-[#FF8F7A] px-2 py-1.5 text-sm font-semibold leading-tight text-[#3A0F3D] hover:opacity-90 sm:px-4 sm:py-2 sm:text-sm"
                   >
-                    {pedidoActualizando === pedido.id ? "Actualizando…" : "Marcar listo para salir"}
+                    {pedidoActualizando === pedido.id ? "Actualizando…" : pedido.retira ? "Marcar listo para retirar" : "Marcar listo para salir"}
                   </button>
                 )}
+                {puedeGestionarPedidos && <GestionarPedido id={pedido.id} numero={pedido.numero} retira={pedido.retira} eliminado={pedido.eliminado} bloqueado={["Asignado", "En camino", "Entregado"].includes(pedido.estado)} />}
               </div>
             </div>
           ))}

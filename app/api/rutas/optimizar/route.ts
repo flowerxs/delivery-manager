@@ -302,9 +302,9 @@ export async function POST(request: Request) {
   }
 
   const [readyResult, unreadyResult] = await Promise.all([
-    supabase.from("orders").select(fields).eq("status", "ready").order("created_at", { ascending: true }),
+    supabase.from("orders").select(fields).eq("status", "ready").eq("fulfillment_type", "delivery").is("deleted_at", null).order("created_at", { ascending: true }),
     // Recommend orders that are in the kitchen queue or already being prepared.
-    supabase.from("orders").select(fields).in("status", ["pending", "preparing"]).order("created_at", { ascending: true }),
+    supabase.from("orders").select(fields).in("status", ["pending", "preparing"]).eq("fulfillment_type", "delivery").is("deleted_at", null).order("created_at", { ascending: true }),
   ]);
   const databaseError = readyResult.error ?? unreadyResult.error;
   if (databaseError) {

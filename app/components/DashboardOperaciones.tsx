@@ -74,8 +74,8 @@ export default function DashboardOperaciones() {
   const cargarDatos = useCallback(async () => {
     const supabase = createClient();
     const [pedidos, cocina, perfiles, rutas, presencia] = await Promise.all([
-      supabase.from("orders").select("*").eq("status", "ready").order("created_at", { ascending: true }),
-      supabase.from("orders").select("*").in("status", ["pending", "preparing"]),
+      supabase.from("orders").select("*").eq("status", "ready").eq("fulfillment_type", "delivery").is("deleted_at", null).order("created_at", { ascending: true }),
+      supabase.from("orders").select("*").in("status", ["pending", "preparing"]).eq("fulfillment_type", "delivery").is("deleted_at", null),
       supabase.from("profiles").select("id, full_name").eq("role", "courier"),
       supabase.from("delivery_routes").select("id, courier_id, status, route_orders(order_id)").in("status", ["assigned", "on_route"]),
       supabase.from("courier_shifts").select("courier_id").is("ended_at", null).eq("is_available", true),
