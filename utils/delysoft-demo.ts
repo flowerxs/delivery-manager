@@ -1,0 +1,70 @@
+export type DelysoftMovement = { id: string; revision: number; total: number; creditNote: boolean; date: string | null };
+export type DelysoftDemoOrder = {
+  id: string; number: number; revision: number; total: number; address: string;
+  customer: string | null; phone: string | null; cancelled: boolean; returned: boolean;
+  creditNote: boolean; movements: DelysoftMovement[];
+};
+export type DelysoftDemoPage = {
+  version: string; unchanged: boolean; capturedAt: string | null; nextCursor: string | null;
+  orders: DelysoftDemoOrder[];
+};
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delysoft devolvió datos no válidos.");
+  return value as Record<string, unknown>;
+}
+function integer(value: unknown) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw new Error("Delysoft devolvió un identificador no válido.");
+  return value;
+}
+function amount(value: unknown) {
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Delysoft devolvió un importe no válido.");
+  return value;
+}
+function text(value: unknown, limit = 500): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.length > limit) throw new Error("Delysoft devolvió un texto no válido.");
+  return value.trim() || null;
+}
+function flag(value: unknown) {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") throw new Error("Delysoft devolvió un estado no válido.");
+  return value;
+}
+export function parseDelysoftDemo(value: unknown): DelysoftDemoPage {
+  const page = record(value);
+  if (page.local !== "MISUSHI_MVD" || page.modo !== "demo" || page.fuente !== "delysoft_pc1") {
+    throw new Error("La respuesta no corresponde a la demo de Misushi Montevideo.");
+  }
+  if (typeof page.version !== "string" || !/^[a-f0-9]{64}$/.test(page.version)) throw new Error("Delysoft devolvió una versión no válida.");
+  if (page.estado !== "disponible" && page.estado !== "sin_cambios") throw new Error("La demo de Delysoft todavía no está disponible.");
+  const nextCursor = text(page.siguiente_cursor, 100);
+  if (nextCursor && !new RegExp(`^${page.version}:[1-9][0-9]{0,5}$`).test(nextCursor)) throw new Error("Delysoft devolvió una continuación no válida.");
+  const unchanged = page.estado === "sin_cambios";
+  const rawOrders = page.pedidos ?? (unchanged ? [] : null);
+  if (!Array.isArray(rawOrders) || rawOrders.length > 50) throw new Error("Delysoft devolvió una lista no válida.");
+  const orders = rawOrders.map((value): DelysoftDemoOrder => {
+    const order = record(value);
+    const movements = order.movimientos ?? [];
+    if (!Array.isArray(movements) || movements.length > 200) throw new Error("Delysoft devolvió movimientos no válidos.");
+    return {
+      id: String(integer(order.id)), number: integer(order.numero), revision: integer(order.revision),
+      total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
+      customer: text(order.cliente, 200), phone: text(order.celular, 80) ?? text(order.telefono, 80),
+      cancelled: flag(order.cancelado), returned: flag(order.devuelto), creditNote: flag(order.nota_credito),
+      movements: movements.map((value): DelysoftMovement => {
+        const movement = record(value);
+        return { id: String(integer(movement.id)), revision: integer(movement.revision), total: amount(movement.total), creditNote: flag(movement.nota_credito), date: text(movement.fecha_local, 50) };
+      }),
+    };
+  });
+  return { version: page.version, unchanged, capturedAt: text(page.capturado_en, 60), nextCursor, orders };
+}
+
+export function mergeDelysoftOrders(pages: DelysoftDemoPage[]): DelysoftDemoOrder[] {
+  const byId = new Map<string, DelysoftDemoOrder>();
+  for (const page of pages) for (const order of page.orders) {
+    if (!byId.has(order.id) || byId.get(order.id)!.revision < order.revision) byId.set(order.id, order);
+  }
+  return [...byId.values()];
+}

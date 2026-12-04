@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { createClient } from "./client";
+import { registerManualRefresh } from "./manual-refresh";
 
 const TABLES = ["orders", "delivery_routes", "route_orders", "courier_shifts", "profiles"];
 
@@ -12,22 +13,20 @@ export function useOperationalUpdates(refresh: () => Promise<unknown>, tables = 
   const signature = tables.join(",");
   useEffect(() => {
     let disposed = false;
-    let running = false;
-    let queued = false;
+    let chain: Promise<unknown> = Promise.resolve();
     let changedWhileHidden = false;
     let debounce: ReturnType<typeof setTimeout> | undefined;
+    function refreshNow() {
+      const task = chain.catch(() => undefined).then(() => disposed ? undefined : latest.current());
+      chain = task;
+      return task;
+    }
     async function run() {
       if (disposed) return;
       if (document.visibilityState === "hidden") { changedWhileHidden = true; return; }
       changedWhileHidden = false;
-      if (running) { queued = true; return; }
-      running = true;
-      try { await latest.current(); }
+      try { await refreshNow(); }
       catch { /* Pages own their errors; another event or manual request retries. */ }
-      finally {
-        running = false;
-        if (queued && !disposed) { queued = false; schedule(); }
-      }
     }
     function schedule() {
       if (disposed) return;
@@ -35,6 +34,10 @@ export function useOperationalUpdates(refresh: () => Promise<unknown>, tables = 
       debounce = setTimeout(() => void run(), 150);
     }
     const db = createClient();
+    const unregister = registerManualRefresh(() => {
+      clearTimeout(debounce);
+      return refreshNow();
+    });
     let channel = db.channel(`operations-${crypto.randomUUID()}`);
     for (const table of signature.split(",")) {
       channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, schedule);
@@ -48,6 +51,7 @@ export function useOperationalUpdates(refresh: () => Promise<unknown>, tables = 
     window.addEventListener("operaciones:actualizar", schedule);
     return () => {
       disposed = true;
+      unregister();
       clearTimeout(debounce);
       document.removeEventListener("visibilitychange", applyPendingChange);
       window.removeEventListener("operaciones:actualizar", schedule);

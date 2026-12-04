@@ -1,0 +1,90 @@
+import { createClient } from "../../../../utils/supabase/server";
+import { SUPABASE_JWKS } from "../../../../utils/supabase/jwks";
+import { callMisushiTool } from "../../../../utils/misushi-mcp";
+import { readDelysoftLive } from "../../../../utils/delysoft-live";
+import { locateDelysoftAddress } from "../../../../utils/delysoft-address";
+
+export const maxDuration = 60;
+
+export async function POST(request: Request) {
+  // One budget covers pagination, retries and geocoding, rather than 25s per page.
+  // Leave time to commit and respond before the browser's 60s deadline.
+  const budget = AbortSignal.timeout(50000);
+  const callWithinBudget = <T,>(name: string, args: Record<string, unknown>) => callMisushiTool<T>(name, args, budget);
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const db = await createClient(token);
+  const { data: auth } = await db.auth.getClaims(token, { jwks: SUPABASE_JWKS });
+  const userId = auth?.claims?.sub;
+  if (typeof userId !== "string") return Response.json({ error: "Iniciá sesión con la cuenta del local." }, { status: 401 });
+  const { data: profile, error: profileError } = await db.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (profileError) return Response.json({ error: "No se pudieron comprobar los permisos." }, { status: 503 });
+  if (!["admin", "operations"].includes(profile?.role ?? "")) return Response.json({ error: "Solo el personal del local puede recibir pedidos de Delysoft." }, { status: 403 });
+
+  const headers = { "Cache-Control": "no-store" };
+  const { data: state, error: stateError } = await db.from("delysoft_sync_state").select("*").eq("local", "MISUSHI_MVD").maybeSingle();
+  if (stateError && !["42P01", "PGRST205"].includes(stateError.code)) return Response.json({ error: "No se pudo comprobar la conexión de Delysoft en Supabase." }, { status: 503, headers });
+  if (stateError || !state) return Response.json({ enabled: false, message: "Delysoft preparado · falta aplicar la conexión en Supabase." }, { headers });
+  if (!state.enabled) return Response.json({ enabled: false, message: "Delysoft preparado · pendiente de activación." }, { headers });
+  if (!state.delivery_only) return Response.json({ paused: true, error: "Recepción pausada: falta aplicar el filtro de mesas y retiros en Supabase." }, { status: 503, headers });
+  // A second tablet must not hammer the reader after the first one has just synced.
+  if (state.last_run_at && Date.now() - Date.parse(state.last_run_at) < 20000) {
+    return Response.json({ enabled: true, unchanged: true, capturedAt: state.captured_at }, { headers });
+  }
+  try {
+    const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (closureError) {
+      console.error("[delysoft-sync] closure", { code: closureError.code, message: closureError.message });
+      throw new Error("closure");
+    }
+    // Request filters are fixed on the server. Never trust a client-supplied list or date.
+    const snapshot = await readDelysoftLive(callWithinBudget, undefined, state.version ?? undefined);
+    const age = Date.now() - Date.parse(snapshot.capturedAt);
+    if (age > 15 * 60000 || age < -5 * 60000) return Response.json({ error: "La lectura de PC1 está atrasada. Revisá que Delysoft y el lector sigan funcionando." }, { status: 503, headers });
+    const { data: result, error } = await db.rpc("import_delysoft_orders", {
+      // The existing orders table requires a non-null phone. Missing contact stays empty,
+      // not a made-up number; this also works with the SQL already installed by the store.
+      p_orders: snapshot.orders.map((order) => ({ ...order, phone: order.phone ?? "" })), p_version: snapshot.version, p_captured_at: snapshot.capturedAt,
+      p_expected_closure: closure?.id ?? null,
+    });
+    if (error) {
+      console.error("[delysoft-sync] import", { code: error.code, message: error.message });
+      throw new Error("import");
+    }
+    // Only exact locations are accepted automatically. A bad address cannot stop new orders.
+    const { data: unlocated, error: locationQueueError } = await db.from("delysoft_order_imports")
+      .select("source_id,orders!inner(id,delivery_address,delivery_latitude,status)").eq("disposition", "imported")
+      .or("delivery_latitude.is.null,delivery_longitude.is.null,delivery_fee.is.null,delivery_zone_id.is.null", { referencedTable: "orders" }).in("orders.status", ["preparing", "ready"])
+      .order("location_attempted_at", { ascending: true, nullsFirst: true }).order("source_id", { ascending: true }).limit(3);
+    // Rotate attempts so a few ambiguous addresses cannot block the rest of the queue.
+    if (locationQueueError) console.warn("[delysoft-sync] location queue unavailable", { code: locationQueueError.code });
+    if (unlocated?.length) {
+      const { error: rotationError } = await db.rpc("mark_delysoft_location_attempts", { p_source_ids: unlocated.map((item) => item.source_id) });
+      if (rotationError) console.warn("[delysoft-sync] location queue was not rotated", { code: rotationError.code });
+    }
+    await Promise.all((unlocated ?? []).map(async (entry) => {
+      const order = entry.orders as unknown as { id: string; delivery_address: string };
+      try {
+        const point = await locateDelysoftAddress(order.delivery_address, callWithinBudget);
+        if (point) {
+          const { error: locationError } = await db.rpc("locate_delysoft_order", {
+            p_order_id: order.id, p_expected_address: order.delivery_address,
+            p_latitude: point.latitude, p_longitude: point.longitude, p_zone_id: point.zone.id, p_zone_name: point.zone.name, p_fee: point.zone.fee,
+          });
+          if (locationError) console.warn("[delysoft-sync] location was not saved", { code: locationError.code });
+        }
+      } catch { /* Staff can select the address manually. Retry on a later source consultation. */ }
+    }));
+    const { data: review, count: needsReview } = await db.from("delysoft_order_imports").select("source_id,orders(delysoft_order_number)", { count: "exact" }).eq("disposition", "review").not("order_id", "is", null).limit(20);
+    const reviewNumbers = (review ?? []).flatMap((item) => {
+      const order = item.orders as unknown as { delysoft_order_number: number } | null;
+      return order ? [order.delysoft_order_number] : [];
+    });
+    return Response.json({ enabled: true, capturedAt: snapshot.capturedAt, ...result, needsReview: needsReview ?? 0, reviewNumbers }, { headers });
+  } catch (error) {
+    console.error("[delysoft-sync] failed", error instanceof Error ? error.message : "unknown");
+    if (error instanceof Error && ["DelysoftSnapshotChangedError", "DelysoftReadingUnavailableError"].includes(error.name)) {
+      return Response.json({ error: error.message }, { status: 503, headers });
+    }
+    return Response.json({ error: "No se pudieron recibir los pedidos de Delysoft. Se volverá a intentar; los pedidos guardados se conservan." }, { status: 502, headers });
+  }
+}

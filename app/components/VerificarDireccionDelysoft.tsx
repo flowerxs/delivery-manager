@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createClient } from "../../utils/supabase/client";
+
+type Suggestion = { placeId: string; label: string; detail: string };
+export default function VerificarDireccionDelysoft({ id, address, number }: { id: string; address: string; number: string }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState(address.replace(/^\s*\[entrega\]\s*/i, ""));
+  const [search, setSearch] = useState<{ sessionId: string; searchId: string; suggestions: Suggestion[] } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open || query.trim().length < 3) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const { data: { session } } = await createClient().auth.getSession();
+          if (!session) throw new Error("Volvé a iniciar sesión.");
+          const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "search", query: query.trim() }), signal: controller.signal });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "No se pudo buscar la dirección.");
+          if (!controller.signal.aborted) { setSearch(result); setError(result.suggestions?.length ? "" : "Probá con la calle y el número de puerta."); }
+        } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "No se pudo buscar."); }
+      })();
+    }, 400);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [open, query]);
+  async function select(item: Suggestion) {
+    if (!search || busy) return;
+    setBusy(true); setError("");
+    try {
+      const db = createClient();
+      const { data: { session } } = await db.auth.getSession();
+      if (!session) throw new Error("Volvé a iniciar sesión.");
+      const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "quote", sessionId: search.sessionId, searchId: search.searchId, placeId: item.placeId }), signal: AbortSignal.timeout(30000) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo verificar la dirección.");
+      if (!result.quoteable || !result.zone) throw new Error("Elegí una dirección dentro de la cobertura de Misushi.");
+      const { error: saveError } = await db.rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
+      if (saveError) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
+      setOpen(false);
+      window.dispatchEvent(new Event("operaciones:actualizar"));
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "No se pudo guardar."); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
+    {open && <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby={`locate-${id}`} className="max-h-[85svh] w-full max-w-lg overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
+      <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
+      <p className="my-3 break-words text-sm">Ticket: {address}</p>
+      <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
+      <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan.</p>
+      {busy && <p role="status" className="mt-3">Verificando ubicación y tarifa…</p>}
+      {error && <p role="alert" className="mt-3">{error}</p>}
+      <div className="mt-3 space-y-2">{search?.suggestions.map((item) => <button type="button" disabled={busy} onClick={() => void select(item)} key={item.placeId} className="min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3 text-left"><strong className="block">{item.label}</strong><span className="text-sm text-[#765E73]">{item.detail}</span></button>)}</div>
+    </section></div>}
+  </>;
+}

@@ -1,13 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import SectionHeader from "../components/SectionHeader";
 import VueltaCadete from "../components/VueltaCadete";
-import AsignacionManual from "../components/AsignacionManual";
+import CerrarVuelta from "../components/CerrarVuelta";
+import DespachoMapa from "../components/DespachoMapa";
 import MapaCadetes, { type UbicacionCadete } from "../components/MapaCadetes";
 import MapaInteractivo, { type PuntoMapa } from "../components/MapaInteractivo";
 import { createClient } from "../../utils/supabase/client";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
+import { couriersForDispatch } from "../../utils/dispatch-couriers";
+import { withDelysoftNumbers } from "../../utils/order-numbers";
+import { MAX_TRIP_ORDERS } from "../../utils/trip-groups";
+import { retainCurrentTrips, type ActiveTripContext } from "../../utils/current-trip-groups";
 
 type PedidoRuta = {
   id: string;
@@ -45,27 +49,29 @@ type PedidoRecomendado = {
   additionalMeters: number;
 };
 type PropuestaCadete = {
-  courierId: string;
+  color?: string;
+  label?: string;
+  feasible?: boolean;
+  courierId: string | null;
   courierName: string;
   stops: PedidoConCoordenadas[];
   distanceMeters: number;
   durationSeconds: number;
   polyline: Array<{ latitude: number; longitude: number }>;
+  existingOrderIds?: string[];
 };
 type PropuestaVuelta = {
+  stale?: boolean;
   routes: PropuestaCadete[];
-  unassigned?: PedidoConCoordenadas[];
+  unassigned?: PedidoRuta[];
+  readyWithoutCoordinates?: number;
   recommendations: PedidoRecomendado[];
   unreadyWithoutCoordinates: number;
+  planningOnly?: boolean;
 };
 
 const MISUSHI_MVD_COORDENADAS = { lat: -34.914198, lng: -56.1589803 };
-const TURNOS_CADETE = [
-  { value: "11:30-15:30", label: "11:30 a 15:30" },
-  { value: "15:00-23:00", label: "15:00 a 23:00" },
-  { value: "19:30-00:00", label: "19:30 a 00:00" },
-];
-const pedidoRutaSelect = "id, order_number, customer_name, customer_phone, delivery_address, delivery_latitude, delivery_longitude, zone, status";
+const pedidoRutaSelect = "*";
 const rutaSelect = `id, courier_id, status, created_at, route_orders(stop_number, orders(${pedidoRutaSelect}))`;
 
 function errorTexto(error: { message: string } | null, fallback: string) {
@@ -102,14 +108,22 @@ export default function Rutas() {
   const [rol, setRol] = useState<string | null>(null);
   const [pedidosListos, setPedidosListos] = useState<PedidoRuta[]>([]);
   const [pedidosPendientes, setPedidosPendientes] = useState<PedidoRuta[]>([]);
+  const mapaDespachoRef = useRef<HTMLDivElement>(null);
+  const [enfoque, setEnfoque] = useState<{ id: string; version: number } | null>(null);
+  const pedidoEnfocado = [...pedidosListos, ...pedidosPendientes].find((pedido) => pedido.id === enfoque?.id) ?? null;
+  function verRecomendadoEnMapa(pedido: PedidoRuta) {
+    setEnfoque((actual) => ({ id: pedido.id, version: (actual?.version ?? 0) + 1 }));
+    mapaDespachoRef.current?.focus({ preventScroll: true });
+    mapaDespachoRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
   const [cadetes, setCadetes] = useState<Cadete[]>([]);
   const [turnosActivos, setTurnosActivos] = useState<TurnoActivo[]>([]);
-  const [turnosElegidos, setTurnosElegidos] = useState<Record<string, string>>({});
   const [rutas, setRutas] = useState<Ruta[]>([]);
   const [ubicaciones, setUbicaciones] = useState<UbicacionCadete[]>([]);
   const [ultimaPosicion, setUltimaPosicion] = useState<UltimaPosicion>(null);
   const [propuestaVuelta, setPropuestaVuelta] = useState<PropuestaVuelta | null>(null);
   const [optimizando, setOptimizando] = useState(false);
+  const [errorOptimizacion, setErrorOptimizacion] = useState("");
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
   const [gpsActivo, setGpsActivo] = useState(false);
@@ -124,6 +138,10 @@ export default function Rutas() {
   const ultimaPosicionEnviadaRef = useRef<PosicionEnviada | null>(null);
   const usuarioIdRef = useRef<string | null>(null);
   const solicitudOptimizacionRef = useRef(0);
+  const primerCalculoRef = useRef(false);
+  const calculandoPlanRef = useRef(false);
+  const firmaPlanDatosRef = useRef("");
+  const contextoPlanRef = useRef<{ ready: PedidoRuta[]; active: ActiveTripContext[] }>({ ready: [], active: [] });
 
   const esOperaciones = rol === "admin" || rol === "operations";
   const esCadete = rol === "courier";
@@ -131,10 +149,8 @@ export default function Rutas() {
     () => cadetes.filter((cadete) => turnosActivos.some((s) => s.courier_id === cadete.id && s.is_available) && !rutas.some((ruta) => ruta.courier_id === cadete.id)),
     [cadetes, rutas, turnosActivos],
   );
-  const firmaCadetes = cadetesDisponibles.map((cadete) => cadete.id).join(",");
-  const hayVueltasPendientesDeAsignar = Boolean(
-    propuestaVuelta?.routes.some((route) => route.stops.length > 0),
-  );
+  const cadetesDespacho = useMemo(() => couriersForDispatch(cadetes, turnosActivos.filter((s) => s.is_available).map((s) => s.courier_id), rutas), [cadetes, turnosActivos, rutas]);
+  const firmaCadetes = cadetesDespacho.filter((c) => (c.vuelta?.cantidad ?? 0) < MAX_TRIP_ORDERS).map((cadete) => cadete.id).join(",");
 
   const cargarDatos = useCallback(async () => {
     const supabase = createClient();
@@ -142,7 +158,7 @@ export default function Rutas() {
     if (!auth.user) {
       setMensaje("No se encontró una sesión activa. Volvé a ingresar.");
       setCargando(false);
-      return;
+      return false;
     }
     setUsuarioId(auth.user.id);
     usuarioIdRef.current = auth.user.id;
@@ -155,30 +171,39 @@ export default function Rutas() {
     if (errorPerfil) {
       setMensaje(errorTexto(errorPerfil, "No se pudo identificar tu tipo de usuario."));
       setCargando(false);
-      return;
+      return false;
     }
 
     const rolActual = perfil?.role ?? null;
     setRol(rolActual);
+    let correcto = true;
 
     if (rolActual === "admin" || rolActual === "operations") {
       const [pedidos, pendientes, perfiles, rutasActivas, posiciones, turnos] = await Promise.all([
         supabase.from("orders").select(pedidoRutaSelect).eq("status", "ready").order("created_at", { ascending: true }),
-        supabase.from("orders").select(pedidoRutaSelect).eq("status", "preparing").order("created_at", { ascending: true }),
+        supabase.from("orders").select(pedidoRutaSelect).in("status", ["pending", "preparing"]).order("created_at", { ascending: true }),
         supabase.from("profiles").select("id, full_name").eq("role", "courier").order("full_name"),
         supabase.from("delivery_routes").select(rutaSelect).in("status", ["assigned", "on_route"]).order("created_at", { ascending: false }),
         supabase.from("courier_locations").select("courier_id, route_id, latitude, longitude, accuracy_meters, updated_at"),
         supabase.from("courier_shifts").select("id, courier_id, shift_code, is_available").is("ended_at", null),
       ]);
       const error = pedidos.error ?? pendientes.error ?? perfiles.error ?? rutasActivas.error ?? turnos.error;
+      if (error || posiciones.error) correcto = false;
       if (error) setMensaje(errorTexto(error, "No se pudieron cargar las rutas."));
       else {
-        setPedidosListos((pedidos.data ?? []) as PedidoRuta[]);
-        const idsListos = new Set((pedidos.data ?? []).map((p) => p.id));
-        setPropuestaVuelta((actual) => actual?.routes.some((r) => r.stops.some((p) => !idsListos.has(p.id))) ? null : actual);
-        setPedidosPendientes((pendientes.data ?? []) as PedidoRuta[]);
+        const listos = withDelysoftNumbers((pedidos.data ?? []) as PedidoRuta[]);
+        const activas = (rutasActivas.data ?? []) as unknown as Ruta[];
+        const active = activas.filter((route) => route.status === "assigned").map((route) => ({ courierId: route.courier_id, orderIds: route.route_orders.flatMap((stop) => stop.orders ? [stop.orders.id] : []) }));
+        contextoPlanRef.current = { ready: listos, active };
+        const firma = JSON.stringify([pedidos.data, pendientes.data, perfiles.data, rutasActivas.data, turnos.data]);
+        if (firmaPlanDatosRef.current && firmaPlanDatosRef.current !== firma) {
+          setPropuestaVuelta((actual) => actual ? { ...actual, routes: retainCurrentTrips(actual.routes, listos, active), unassigned: actual.unassigned?.filter((p) => listos.some((o) => o.id === p.id)), recommendations: [], stale: true } : actual);
+        }
+        firmaPlanDatosRef.current = firma;
+        setPedidosListos(listos);
+        setPedidosPendientes(withDelysoftNumbers((pendientes.data ?? []) as PedidoRuta[]));
         setCadetes((perfiles.data ?? []) as Cadete[]);
-        setRutas((rutasActivas.data ?? []) as unknown as Ruta[]);
+        setRutas(withDelysoftNumbers((rutasActivas.data ?? []) as unknown as Ruta[]));
         setTurnosActivos((turnos.data ?? []) as TurnoActivo[]);
         setMensaje("");
       }
@@ -197,8 +222,9 @@ export default function Rutas() {
         supabase.from("courier_locations").select("route_id, updated_at").eq("courier_id", auth.user.id).maybeSingle(),
       ]);
       if (rutasCadete.error) setMensaje(errorTexto(rutasCadete.error, "No se pudieron cargar tus repartos."));
-      else {
-        setRutas((rutasCadete.data ?? []) as unknown as Ruta[]);
+      if (rutasCadete.error || posicionCadete.error) correcto = false;
+      if (!rutasCadete.error) {
+        setRutas(withDelysoftNumbers((rutasCadete.data ?? []) as unknown as Ruta[]));
         setMensaje("");
       }
       if (posicionCadete.error) {
@@ -210,8 +236,10 @@ export default function Rutas() {
       }
     } else {
       setMensaje("Tu cuenta no tiene permisos para gestionar repartos.");
+      correcto = false;
     }
     setCargando(false);
+    return correcto;
   }, []);
 
   useOperationalUpdates(cargarDatos, ["orders", "delivery_routes", "route_orders", "courier_shifts", "profiles", "courier_locations", "operating_shift_closures"]);
@@ -244,14 +272,13 @@ export default function Rutas() {
   }, [esCadete, cargando, rutaGpsId, rutas]);
 
   const optimizarVuelta = useCallback(async () => {
+    if (calculandoPlanRef.current) return;
+    calculandoPlanRef.current = true;
+    primerCalculoRef.current = true;
     const solicitudId = ++solicitudOptimizacionRef.current;
-    if (cadetesDisponibles.length < 3) {
-      setOptimizando(false);
-      setPropuestaVuelta(null);
-      setMensaje("Se necesitan al menos 3 cadetes sin vueltas activas para calcular una distribución nueva.");
-      return;
-    }
+    const firmaInicial = firmaPlanDatosRef.current;
     setOptimizando(true);
+    setErrorOptimizacion("");
     setMensaje("");
     try {
       const { data: { session } } = await createClient().auth.getSession();
@@ -262,26 +289,36 @@ export default function Rutas() {
           ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
-          courierIds: firmaCadetes.split(",").slice(0, 3),
+          courierIds: firmaCadetes ? firmaCadetes.split(",").slice(0, 3) : [],
         }),
       });
       const result = (await response.json()) as PropuestaVuelta & { error?: string };
       if (!response.ok) throw new Error(result.error || "No se pudo optimizar la vuelta.");
       if (solicitudId !== solicitudOptimizacionRef.current) return;
-      setPropuestaVuelta(result);
+      const stale = firmaInicial !== firmaPlanDatosRef.current;
+      const context = contextoPlanRef.current;
+      setPropuestaVuelta({ ...result, routes: retainCurrentTrips(result.routes, context.ready, context.active), stale, recommendations: stale ? [] : result.recommendations });
       if ((result.unassigned?.length ?? 0) > 0) {
         setMensaje(`${result.unassigned?.length} pedidos quedaron en espera para la próxima vuelta porque no entraron en las rutas actuales.`);
-      } else if (!pedidosListos.length) {
-        setMensaje("No hay pedidos listos para armar vueltas. Ingresalos y marcá su estado como Listo.");
+      } else if (!result.routes.some((route) => route.stops.length)) {
+        setMensaje("No hay pedidos listos ni vueltas en el local para proponer un recorrido.");
       } else setMensaje("");
     } catch (error) {
       if (solicitudId !== solicitudOptimizacionRef.current) return;
-      setPropuestaVuelta(null);
-      setMensaje(error instanceof Error ? error.message : "No se pudo optimizar la vuelta.");
+      setPropuestaVuelta((actual) => actual ? { ...actual, stale: true, recommendations: [] } : actual);
+      const texto = error instanceof Error ? error.message : "No se pudo optimizar la vuelta.";
+      setMensaje(texto); setErrorOptimizacion(texto);
     } finally {
       if (solicitudId === solicitudOptimizacionRef.current) setOptimizando(false);
+      calculandoPlanRef.current = false;
     }
-  }, [cadetesDisponibles.length, firmaCadetes, pedidosListos.length]);
+  }, [firmaCadetes]);
+
+  useEffect(() => {
+    if (!esOperaciones || cargando || pedidosListos.length < 3 || primerCalculoRef.current) return;
+    const timer = setTimeout(() => { if (!primerCalculoRef.current) void optimizarVuelta(); }, 0);
+    return () => clearTimeout(timer);
+  }, [esOperaciones, cargando, pedidosListos.length, optimizarVuelta]);
 
   const idsIncluidosEnPropuesta = new Set([
     ...(propuestaVuelta?.routes.flatMap((route) => route.stops.map((pedido) => pedido.id)) ?? []),
@@ -291,7 +328,11 @@ export default function Rutas() {
     ? pedidosListos.filter((pedido) => !idsIncluidosEnPropuesta.has(pedido.id))
     : [];
 
-  const asignarRuta = async (vuelta: { courierId: string; stops: PedidoRuta[] }, shiftCode?: string) => {
+  const asignarRuta = async (vuelta: { courierId: string | null; stops: PedidoRuta[] }) => {
+    if (!vuelta.courierId) {
+      setMensaje("Elegí un cadete disponible antes de asignar esta propuesta.");
+      return;
+    }
     if (!vuelta.stops.length) {
       setMensaje("Esta propuesta no tiene pedidos listos para asignar.");
       return;
@@ -307,17 +348,9 @@ export default function Rutas() {
       setMensaje(errorTexto(errorTurno, "No se pudo revisar el turno del cadete."));
       return;
     }
-    let turnoId = turnoActivo?.id;
     if (!turnoActivo) {
-      const { data: nuevoTurno, error: errorInicioTurno } = await supabase.rpc("begin_courier_shift", {
-        p_courier_id: vuelta.courierId,
-        p_shift_code: shiftCode ?? turnosElegidos[vuelta.courierId] ?? TURNOS_CADETE[0].value,
-      });
-      if (errorInicioTurno || !nuevoTurno) {
-        setMensaje(errorTexto(errorInicioTurno, `No se pudo iniciar el turno de ${nombreCadete(vuelta.courierId)}. Revisá la sección Cadetes.`));
-        return;
-      }
-      turnoId = nuevoTurno as string;
+      setMensaje("El cadete debe ingresar a su turno y marcarse disponible antes de recibir pedidos.");
+      return;
     }
     setOcupado(true);
     setMensaje("");
@@ -327,9 +360,7 @@ export default function Rutas() {
     });
     setOcupado(false);
     if (error) {
-      setMensaje(errorTexto(error, turnoId && !turnoActivo
-        ? `El turno de ${nombreCadete(vuelta.courierId)} se inició, pero no se pudo asignar la vuelta. Volvé a tocar Asignar para reintentar.`
-        : "No se pudo asignar la vuelta."));
+      setMensaje(errorTexto(error, "No se pudo asignar la vuelta."));
       return;
     }
     const rutasRestantes = propuestaVuelta?.routes.filter(
@@ -502,6 +533,7 @@ export default function Rutas() {
       titulo: `${index + 1}. Pedido #${String(pedido.order_number).padStart(3, "0")}`,
       numeroPedido: pedido.order_number,
       detalle: `${pedido.customer_name} · ${pedido.zone}`,
+      color: vuelta.feasible ? vuelta.color : "#667085",
     })),
   ];
 
@@ -526,88 +558,51 @@ export default function Rutas() {
   return (
     <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 lg:pb-10 lg:px-10">
       <div className="mx-auto max-w-7xl">
-      <SectionHeader eyebrow="Gestión de repartos" title="Rutas" description="Asigná las vueltas y consultá el estado de cada entrega." backLabel="Inicio" />
+      <h1 className="mb-4 text-2xl font-bold">Despacho</h1>
 
       {mensaje && <div role="status" className="mb-5 rounded-lg border border-[#E8DCE7] bg-[#FFFFFF] p-4 text-sm text-[#3A0F3D]">{mensaje}</div>}
       {cargando ? <p className="text-[#765E73]">Cargando repartos…</p> : (
         <div className="space-y-8">
           {esOperaciones && (
             <>
-              <section className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4 sm:p-6">
-                <h2 className="text-xl font-semibold">Ubicación de los cadetes</h2>
-                <p className="mt-1 text-sm text-[#765E73]">Se muestra la posición reciente de los cadetes que iniciaron una vuelta y activaron el GPS.</p>
+              <div ref={mapaDespachoRef} tabIndex={-1} aria-label="Mapa del despacho" className="scroll-mt-4 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
+                <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={propuestaVuelta?.routes ?? []} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void optimizarVuelta()} calculando={optimizando} planCalculado={Boolean(propuestaVuelta)} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={propuestaVuelta?.stale} errorCalculo={errorOptimizacion} />
+              </div>
+              <details className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] px-4 pb-4">
+                <summary className="flex min-h-14 cursor-pointer items-center font-semibold">Cadetes en camino ({ubicaciones.length})</summary>
                 {!gpsDisponible && <p className="mt-3 rounded-lg bg-amber-950/50 p-3 text-sm text-amber-200">{gpsMensaje}</p>}
                 {gpsDisponible && ubicaciones.length === 0 && <p className="mt-3 text-sm text-[#765E73]">Todavía no hay cadetes compartiendo su ubicación.</p>}
                 <div className="mt-4 max-w-5xl overflow-hidden rounded-xl"><MapaCadetes ubicaciones={ubicaciones} nombres={nombresCadetes} /></div>
-                <p className="mt-3 text-xs text-[#8A7788]">El mapa se actualiza automáticamente. Si un teléfono deja de enviar su posición durante más de dos minutos, su punto deja de mostrarse.</p>
-              </section>
+              </details>
 
-              <section className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4 sm:p-6">
-                <h2 className="text-xl font-semibold">Vuelta optimizada recomendada</h2>
-                <p className="mt-2 rounded-xl bg-[#B794F4]/20 p-4 text-base font-medium">La app recomienda los recorridos. El personal decide qué vuelta asignar y puede armar una manual con un aviso si cambia la selección.</p>
-                <p className="mt-1 text-sm text-[#765E73]">La app optimiza los pedidos que cargues y marques como listos entre 3 cadetes reales disponibles. También recomienda pedidos pendientes o en preparación que podrían sumarse con menos desvío. Los pedidos que no entren quedan en espera para la siguiente vuelta.</p>
-                <div className="mt-4 rounded-lg border border-[#E8DCE7] bg-[#FAF7F1] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-semibold">Pedidos listos para incluir</h3>
-                    <span className="rounded-full bg-[#FF8F7A]/30 px-3 py-1 text-sm font-semibold">{pedidosListos.length} listos</span>
-                  </div>
-                  {pedidosListos.length === 0 ? (
-                    <p className="mt-2 text-sm text-[#765E73]">Cuando un pedido pase a Listo va a aparecer acá automáticamente.</p>
-                  ) : (
-                    <ul className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 sm:grid-cols-2">
-                      {pedidosListos.map((pedido) => (
-                        <li key={pedido.id} className="min-w-0 rounded-xl bg-[#FFFFFF] p-2 text-sm leading-tight sm:p-3 sm:text-sm">
-                          <strong className="block">Pedido #{String(pedido.order_number).padStart(3, "0")} · {pedido.customer_name}</strong>
-                          <p className="mt-1 break-words text-[#765E73]">{pedido.zone} · {pedido.delivery_address}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {pedidosNuevosDesdePropuesta.length > 0 && (
-                    <p role="status" className="mt-3 rounded-md border border-[#FF8F7A] p-3 text-sm text-[#3A0F3D]">
-                      {pedidosNuevosDesdePropuesta.length} {pedidosNuevosDesdePropuesta.length === 1 ? "pedido nuevo está" : "pedidos nuevos están"} listo{pedidosNuevosDesdePropuesta.length === 1 ? "" : "s"} desde la última propuesta. Queda{pedidosNuevosDesdePropuesta.length === 1 ? "" : "n"} sin incluir hasta que el personal elija “Recalcular propuestas”.
-                    </p>
-                  )}
-                </div>
+              <details className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] px-4 pb-4">
+                <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 font-semibold">Vueltas recomendadas <span className="text-sm">{pedidosNuevosDesdePropuesta.length ? `${pedidosNuevosDesdePropuesta.length} pedidos nuevos · ` : ""}⌄</span></summary>
                 <div className="mt-5">
                   <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" disabled={optimizando || cadetesDisponibles.length < 3} onClick={() => void optimizarVuelta()} className="rounded-lg border border-[#FF8F7A] px-5 py-3 font-semibold text-[#3A0F3D] disabled:cursor-not-allowed disabled:opacity-50">
-                      {optimizando ? "Calculando vueltas…" : cadetesDisponibles.length < 3 ? "Se necesitan 3 cadetes libres" : propuestaVuelta ? "Recalcular propuestas" : "Calcular propuestas"}
+                    <button type="button" disabled={optimizando} onClick={() => void optimizarVuelta()} className="rounded-lg border border-[#FF8F7A] px-5 py-3 font-semibold text-[#3A0F3D] disabled:cursor-not-allowed disabled:opacity-50">
+                      {optimizando ? "Calculando vueltas…" : propuestaVuelta ? "Recalcular propuestas" : "Calcular propuestas"}
                     </button>
-                    <span className="text-sm text-[#765E73]">{cadetesDisponibles.length} cadetes sin vuelta activa · se usan 3</span>
+                    <span className="text-sm text-[#765E73]">{cadetesDisponibles.length ? `${cadetesDisponibles.length} cadetes libres` : "Propuesta sin asignar"}</span>
                   </div>
-                  {cadetesDisponibles.length < 3 && <p className="mt-3 text-sm text-[#765E73]">Hay menos de 3 cadetes reales libres. Cuando terminen las vueltas activas, vas a poder armar una distribución nueva.</p>}
+                  {propuestaVuelta?.planningOnly && <p className="mt-3 text-sm text-[#765E73]">Podés ver el recorrido y las recomendaciones ahora. Elegí un cadete disponible para asignarlos.</p>}
                   {!pedidosListos.length && <p className="mt-3 text-sm text-[#765E73]">No hay pedidos listos para repartir. Ingresá tus pedidos y marcá como Listo los que ya puedan salir.</p>}
 
                   {propuestaVuelta && (
                     <div className="mt-5 space-y-6">
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-4">
                       {propuestaVuelta.routes.filter((route) => route.stops.length > 0).map((route, routeIndex) => (
-                        <details key={route.courierId} className="group min-w-0 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2 sm:rounded-2xl sm:p-5">
+                        <details key={route.courierId ?? `sin-asignar-${routeIndex}`} className="group min-w-0 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2 sm:rounded-2xl sm:p-5">
                           <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3">
                             <div>
-                              <h3 className="text-sm font-semibold leading-tight sm:text-base">Vuelta {routeIndex + 1} · {route.courierName}</h3>
+                              <h3 className="flex items-center gap-2 text-sm font-semibold leading-tight sm:text-base"><span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: route.feasible ? route.color : "#667085" }} />{route.label ?? `Vuelta ${routeIndex + 1}`} · {route.courierName}{route.feasible === false && route.stops.length > 0 ? " · Por completar o revisar" : ""}</h3>
                               <p className="mt-1 text-xs leading-tight text-[#765E73] sm:text-sm">{route.stops.length} pedidos · {(route.distanceMeters / 1000).toFixed(1)} km · {Math.round(route.durationSeconds / 60)} min</p>
                             </div>
                             <span className="grid h-9 w-9 place-items-center rounded-full bg-[#B794F4]/20 text-xl text-[#3A0F3D] group-open:rotate-180" aria-hidden="true">⌄</span>
                           </summary>
                           <div className="mt-4 border-t border-[#E8DCE7] pt-4">
-                            {!turnosActivos.some((turno) => turno.courier_id === route.courierId) && (
-                              <label className="mb-3 block max-w-sm">
-                                <span className="mb-1 block text-sm font-medium">Elegí el turno de {route.courierName}</span>
-                                <select
-                                  value={turnosElegidos[route.courierId] ?? TURNOS_CADETE[0].value}
-                                  onChange={(event) => setTurnosElegidos((actuales) => ({ ...actuales, [route.courierId]: event.target.value }))}
-                                  className="min-h-12 w-full rounded-lg border border-[#E8DCE7] bg-white px-1 text-xs text-[#3A0F3D] sm:min-h-12 sm:px-3 sm:text-sm"
-                                >
-                                  {TURNOS_CADETE.map((turno) => <option key={turno.value} value={turno.value}>{turno.label}</option>)}
-                                </select>
-                                <span className="mt-1 block text-xs text-[#765E73]">Al asignar, se inicia este turno y se suma el costo de envío.</span>
-                              </label>
-                            )}
-                            <button type="button" disabled={ocupado} onClick={() => void asignarRuta(route)} className="min-h-12 w-full rounded-lg bg-[#FF8F7A] px-1 py-2 text-sm font-semibold leading-tight text-[#3A0F3D] disabled:opacity-50 sm:w-auto sm:px-4 sm:py-3 sm:text-sm">
-                              {ocupado ? "Asignando…" : turnosActivos.some((turno) => turno.courier_id === route.courierId) ? `Asignar a ${route.courierName}` : `Iniciar turno y asignar a ${route.courierName}`}
-                            </button>
+                            {route.existingOrderIds?.length ? <p className="text-sm text-[#765E73]">Recorrido recomendado de la vuelta que está en el local. Los pedidos asignados siguen con este cadete; podés sumar pedidos desde el mapa.</p> : route.courierId ? <button type="button" disabled={ocupado || !cadetesDisponibles.some((c) => c.id === route.courierId)} onClick={() => void asignarRuta(route)} className="min-h-12 w-full rounded-lg bg-[#FF8F7A] px-4 py-3 text-sm font-semibold text-[var(--ronda-plum)] disabled:opacity-50 sm:w-auto">
+                              {ocupado ? "Asignando…" : `Asignar a ${route.courierName}`}
+                            </button> : <p className="text-sm text-[#765E73]">Recorrido sugerido sin asignar. Elegí un cadete disponible en el mapa para preparar la salida.</p>}
                           <div className="mt-4 overflow-hidden rounded-xl">
                             <MapaInteractivo
                               key={`${route.courierId}-${route.stops.map((pedido) => pedido.id).join("-")}`}
@@ -630,7 +625,7 @@ export default function Rutas() {
                         </details>
                       ))}
                       </div>
-                      {propuestaVuelta.routes.every((route) => route.stops.length === 0) && <p className="rounded-lg bg-[#FAF7F1] p-4 text-sm text-[#765E73]">No hay pedidos listos para distribuir entre las vueltas.</p>}
+                      {propuestaVuelta.routes.every((route) => route.stops.length === 0) && <p className="rounded-lg bg-[#FAF7F1] p-4 text-sm text-[#765E73]">Todavía no se completa una vuelta de 3–4 pedidos listos. Quedan en espera.</p>}
 
                       {(propuestaVuelta.unassigned?.length ?? 0) > 0 && (
                         <div>
@@ -653,10 +648,13 @@ export default function Rutas() {
                         {propuestaVuelta.recommendations.length > 0 ? (
                           <ol className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-2">
                             {propuestaVuelta.recommendations.map(({ order, recommendedCourierId, recommendedCourierName, additionalSeconds, additionalMeters }) => (
-                              <li key={order.id} className="min-w-0 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2 text-sm leading-tight sm:rounded-2xl sm:p-4 sm:text-sm">
+                              <li key={order.id} className="min-w-0 overflow-hidden rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] text-sm leading-tight sm:rounded-2xl sm:text-sm">
+                                <button type="button" onClick={() => verRecomendadoEnMapa(order)} aria-label={`Ver pedido ${order.order_number} en el mapa`} className="block min-h-14 w-full p-3 text-left hover:bg-[#B794F4]/10 focus-visible:outline-2 focus-visible:outline-[#B794F4] sm:p-4">
                                 <strong className="block">Pedido #{String(order.order_number).padStart(3, "0")} · {order.customer_name}</strong>
                                 <p className="mt-1 break-words text-[#765E73]">{order.zone} · {order.delivery_address}</p>
                                 <p className="mt-2 text-xs text-[#3A0F3D] sm:text-xs">Sumarlo a {recommendedCourierName ?? (recommendedCourierId ? nombreCadete(recommendedCourierId) : "la distribución")}: +{Math.round(additionalSeconds / 60)} min · +{(additionalMeters / 1000).toFixed(1)} km</p>
+                                <span className="mt-3 inline-flex items-center gap-2 text-sm font-semibold">Ver en mapa ↗</span>
+                                </button>
                               </li>
                             ))}
                           </ol>
@@ -667,14 +665,11 @@ export default function Rutas() {
                     </div>
                   )}
                 </div>
-              </section>
+              </details>
             </>
           )}
 
           <section>
-            {esOperaciones && <div className="mb-6"><AsignacionManual pedidos={pedidosListos} cadetes={cadetesDisponibles} propuestas={propuestaVuelta?.routes ?? []} ocupado={ocupado} onAsignar={async (courierId, ids, shiftCode) => {
-              await asignarRuta({ courierId, stops: ids.flatMap((id) => { const p = pedidosListos.find((pedido) => pedido.id === id); return p ? [p] : []; }) }, shiftCode);
-            }} /></div>}
             <h2 className="mb-4 text-xl font-semibold">{esCadete ? "Mis vueltas" : "Vueltas activas"}</h2>
             {rutas.length === 0 ? <div className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#765E73]">{esCadete ? "Todavía no tenés vueltas asignadas." : "Todavía no hay vueltas asignadas."}</div> : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-5 xl:grid-cols-2">
@@ -688,6 +683,7 @@ export default function Rutas() {
                       <ol className="mt-4 space-y-3">
                         {pedidosRuta.map((pedido, index) => <li key={pedido.id} className="rounded-lg bg-[#FAF7F1] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{index + 1}. Pedido #{String(pedido.order_number).padStart(3, "0")}</strong><span className="text-xs text-[#765E73]">{textoEstadoPedido(pedido.status)}</span></div><p className="mt-2 text-sm text-[#5E475B]">{pedido.customer_name} · {pedido.zone}</p><p className="mt-1 text-sm text-[#765E73]">{pedido.delivery_address}</p>{pedido.customer_phone && <a className="mt-2 inline-block text-sm text-[#3A0F3D] underline" href={`tel:${pedido.customer_phone}`}>{pedido.customer_phone}</a>}{esCadete && ruta.status === "on_route" && pedido.status !== "delivered" && <button type="button" disabled={ocupado} onClick={() => void marcarEntregado(pedido)} className="mt-3 block w-full rounded-lg border border-[#FF8F7A] px-4 py-3 font-medium text-[#3A0F3D] disabled:opacity-50">Marcar entregado</button>}</li>)}
                       </ol>
+                      {esOperaciones && <CerrarVuelta rutaId={ruta.id} cadete={nombreCadete(ruta.courier_id)} pendientes={pedidosRuta.filter((p) => p.status !== "delivered").length} pedidosIds={pedidosRuta.map((p) => p.id)} onCambio={cargarDatos} />}
                       {esCadete && ruta.status === "assigned" && <button type="button" disabled={ocupado} onClick={() => void cambiarEstadoRuta(ruta, "on_route")} className="mt-4 w-full rounded-lg bg-[#FF8F7A] px-4 py-3 font-semibold text-[#3A0F3D] disabled:opacity-50">{ocupado ? "Actualizando…" : "Iniciar vuelta"}</button>}
                       {esCadete && ruta.status === "on_route" && (
                         <div className="mt-4 rounded-lg border border-[#E8DCE7] bg-[#FAF7F1] p-4">

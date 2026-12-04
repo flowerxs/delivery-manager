@@ -1,10 +1,12 @@
 import { createClient } from "../../../../utils/supabase/server";
+import { withDelysoftNumbers } from "../../../../utils/order-numbers";
 import { SUPABASE_JWKS } from "../../../../utils/supabase/jwks";
+import { planningCourierSlots } from "../../../../utils/planning-couriers";
+import { MAX_TRIP_ORDERS, TRIP_COLORS, isFeasibleTrip, tripSizes } from "../../../../utils/trip-groups";
 
 const BASE_MISUSHI_MVD = { latitude: -34.914198, longitude: -56.1589803 };
-const MIN_COURIERS = 3;
 const MAX_COURIERS = 3;
-const MAX_STOPS_PER_COURIER = 25;
+const MAX_PLANNING_ORDERS = 40;
 const MAX_RECOMMENDATIONS = 5;
 const ORS_API_BASE = "https://api.heigit.org";
 const COMMON_COURIER_SKILL = 700;
@@ -23,6 +25,7 @@ type PedidoConCoordenadas = Pedido & {
   delivery_longitude: number;
 };
 type Punto = { id: string; latitude: number; longitude: number };
+type VueltaEnLocal = { id: string; courier_id: string; status: string; route_orders: Array<{ stop_number: number; orders: Pedido | null }> };
 type OrsStep = { type?: string; id?: number };
 type OrsOptimization = {
   routes?: Array<{ vehicle?: number; steps?: OrsStep[] }>;
@@ -61,43 +64,17 @@ async function leerRespuesta<T>(response: Response, proveedor: string): Promise<
 
 async function optimizarOrden(
   pedidos: PedidoConCoordenadas[],
-  courierIds: string[],
+  courierIds: Array<string | null>,
   apiKey: string,
+  fixedOrders: Map<string, string>,
+  capacities: number[],
 ) {
   const assignments = courierIds.map((courierId, index) => ({
     courierId,
     vehicleId: index + 1,
     orders: [] as PedidoConCoordenadas[],
   }));
-  if (!pedidos.length) return { assignments, unassigned: [] as PedidoConCoordenadas[] };
-
-  // When there are at least three ready orders, reserve one geographically
-  // spread seed order for each courier. Remaining orders stay flexible for VROOM.
-  const seedOrderIndexes: number[] = [];
-  if (pedidos.length >= courierIds.length) {
-    while (seedOrderIndexes.length < courierIds.length) {
-      let bestIndex = -1;
-      let bestDistance = -1;
-      pedidos.forEach((pedido, index) => {
-        if (seedOrderIndexes.includes(index)) return;
-        const candidate = { id: pedido.id, latitude: pedido.delivery_latitude, longitude: pedido.delivery_longitude };
-        const distance = seedOrderIndexes.length === 0
-          ? distanciaAproximada(candidate, { id: "misushi", ...BASE_MISUSHI_MVD })
-          : Math.min(...seedOrderIndexes.map((seedIndex) => distanciaAproximada(candidate, {
-            id: pedidos[seedIndex].id,
-            latitude: pedidos[seedIndex].delivery_latitude,
-            longitude: pedidos[seedIndex].delivery_longitude,
-          })));
-        if (distance > bestDistance) {
-          bestDistance = distance;
-          bestIndex = index;
-        }
-      });
-      if (bestIndex < 0) break;
-      seedOrderIndexes.push(bestIndex);
-    }
-  }
-  const seededVehicleByOrder = new Map(seedOrderIndexes.map((orderIndex, vehicleIndex) => [orderIndex, vehicleIndex + 1]));
+  if (!pedidos.length || capacities.every((n) => n === 0)) return { assignments, unassigned: [...pedidos] };
 
   const response = await fetch(`${ORS_API_BASE}/vroom/v0`, {
     method: "POST",
@@ -112,11 +89,15 @@ async function optimizarOrden(
         start: [BASE_MISUSHI_MVD.longitude, BASE_MISUSHI_MVD.latitude],
         end: [BASE_MISUSHI_MVD.longitude, BASE_MISUSHI_MVD.latitude],
         skills: [COMMON_COURIER_SKILL, index + 1],
-      })),
+        capacity: [capacities[index]],
+      })).filter((_, index) => capacities[index] > 0),
       jobs: pedidos.map((pedido, index) => ({
         id: index + 1,
         location: [pedido.delivery_longitude, pedido.delivery_latitude],
-        skills: [COMMON_COURIER_SKILL, ...(seededVehicleByOrder.has(index) ? [seededVehicleByOrder.get(index)!] : [])],
+        delivery: [1],
+        priority: fixedOrders.has(pedido.id) ? 100 : 0,
+        // Already assigned stops remain with their actual courier. New stops are flexible.
+        skills: [COMMON_COURIER_SKILL, ...(fixedOrders.has(pedido.id) ? [courierIds.indexOf(fixedOrders.get(pedido.id)!) + 1] : [])],
       })),
     }),
     signal: AbortSignal.timeout(30000),
@@ -140,6 +121,21 @@ async function optimizarOrden(
   if (assignedCount + unassigned.length !== pedidos.length) {
     throw new Error("OpenRouteService no pudo incluir todos los pedidos en la vuelta.");
   }
+  const seen = new Set<string>();
+  for (const assignment of assignments) {
+    if (assignment.orders.length > capacities[assignment.vehicleId - 1]) throw new Error("El motor devolvió una vuelta por encima de su capacidad.");
+    for (const order of assignment.orders) {
+      if (seen.has(order.id)) throw new Error("El motor repitió un pedido.");
+      if (fixedOrders.has(order.id) && fixedOrders.get(order.id) !== assignment.courierId) throw new Error("El motor intentó cambiar el cadete de un pedido asignado.");
+      seen.add(order.id);
+    }
+    if (assignment.orders.length > 0 && assignment.orders.length < 3 && !assignment.orders.some((o) => fixedOrders.has(o.id))) {
+      unassigned.push(...assignment.orders); assignment.orders = [];
+    }
+  }
+  const represented = [...assignments.flatMap((a) => a.orders), ...unassigned];
+  if (represented.length !== pedidos.length || new Set(represented.map((o) => o.id)).size !== pedidos.length) throw new Error("El motor repitió o perdió un pedido.");
+  if (unassigned.some((order) => fixedOrders.has(order.id))) throw new Error("No se pudo conservar un pedido ya asignado en su vuelta.");
   return { assignments, unassigned };
 }
 
@@ -180,15 +176,24 @@ async function calcularVuelta(pedidos: PedidoConCoordenadas[], apiKey: string) {
 
 async function proponerVueltas(
   pedidos: PedidoConCoordenadas[],
-  courierIds: string[],
+  courierIds: Array<string | null>,
   courierNames: Map<string, string>,
   apiKey: string,
+  fixedOrders: Map<string, string>,
 ) {
-  const optimized = await optimizarOrden(pedidos, courierIds, apiKey);
-  const routes = await Promise.all(optimized.assignments.map(async (assignment) => ({
+  const fixedCounts = courierIds.map((id) => pedidos.filter((p) => fixedOrders.has(p.id) && fixedOrders.get(p.id) === id).length);
+  const capacities = tripSizes(pedidos.length, fixedCounts);
+  // The routing engine chooses which jobs fit geographically. Do not discard the
+  // last order before optimizing: it might be closer than an earlier outlier.
+  const optimized = await optimizarOrden(pedidos, courierIds, apiKey, fixedOrders, capacities);
+  const routes = await Promise.all(optimized.assignments.map(async (assignment, index) => ({
     courierId: assignment.courierId,
-    courierName: courierNames.get(assignment.courierId) ?? "Cadete",
+    courierName: assignment.courierId ? courierNames.get(assignment.courierId) ?? "Cadete" : "Sin asignar",
     stops: assignment.orders,
+    label: `Vuelta ${index + 1}`,
+    color: TRIP_COLORS[index % TRIP_COLORS.length],
+    feasible: isFeasibleTrip(assignment.orders.length),
+    existingOrderIds: assignment.orders.filter((p) => fixedOrders.has(p.id)).map((p) => p.id),
     ...await calcularVuelta(assignment.orders, apiKey),
   })));
   return { routes, unassigned: optimized.unassigned };
@@ -199,8 +204,8 @@ function conCoordenadas(pedido: Pedido): pedido is PedidoConCoordenadas {
 }
 
 export async function POST(request: Request) {
-  const supabase = await createClient();
   const accessToken = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const supabase = await createClient(accessToken);
   const { data: auth, error: authError } = await supabase.auth.getClaims(accessToken, {
     jwks: SUPABASE_JWKS,
   });
@@ -233,37 +238,43 @@ export async function POST(request: Request) {
   const requestedCourierIds = requestBody.courierIds;
   if (
     !Array.isArray(requestedCourierIds)
-    || requestedCourierIds.length < MIN_COURIERS
     || requestedCourierIds.length > MAX_COURIERS
     || requestedCourierIds.some((id) => typeof id !== "string")
     || new Set(requestedCourierIds).size !== requestedCourierIds.length
   ) {
     return Response.json(
-      { error: "Para recomendar la distribución hacen falta al menos 3 cadetes disponibles." },
+      { error: "La selección de cadetes no es válida." },
       { status: 422 },
     );
   }
 
   const candidateCourierIds = requestedCourierIds as string[];
-  const [courierResult, activeRoutesResult, presenceResult] = await Promise.all([
+  const fields = "*";
+  const [courierResult, activeRoutesResult, presenceResult] = candidateCourierIds.length ? await Promise.all([
     supabase.from("profiles").select("id, full_name").eq("role", "courier").in("id", candidateCourierIds),
-    supabase.from("delivery_routes").select("courier_id").in("courier_id", candidateCourierIds).in("status", ["assigned", "on_route"]),
+    supabase.from("delivery_routes").select(`id, courier_id, status, route_orders(stop_number, orders(${fields}))`).in("courier_id", candidateCourierIds).in("status", ["assigned", "on_route"]),
     supabase.from("courier_shifts").select("courier_id").in("courier_id", candidateCourierIds).is("ended_at", null).eq("is_available", true),
-  ]);
+  ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
   if (courierResult.error || activeRoutesResult.error || presenceResult.error) {
     return Response.json({ error: "No se pudo verificar qué cadetes están disponibles." }, { status: 503 });
   }
-  const busyCourierIds = new Set((activeRoutesResult.data ?? []).map((route) => route.courier_id));
+  const activeRoutes = (activeRoutesResult.data ?? []) as unknown as VueltaEnLocal[];
+  const busyCourierIds = new Set(activeRoutes.filter((route) => route.status === "on_route").map((route) => route.courier_id));
   const presentCourierIds = new Set((presenceResult.data ?? []).map((s) => s.courier_id));
   const availableCouriers = (courierResult.data ?? [])
-    .filter((courier) => candidateCourierIds.includes(courier.id) && presentCourierIds.has(courier.id) && !busyCourierIds.has(courier.id));
-  const courierIds = availableCouriers.map((courier) => courier.id);
+    .filter((courier) => candidateCourierIds.includes(courier.id) && presentCourierIds.has(courier.id) && !busyCourierIds.has(courier.id))
+    .sort((a, b) => candidateCourierIds.indexOf(a.id) - candidateCourierIds.indexOf(b.id));
+  const courierIds = planningCourierSlots(availableCouriers.map((courier) => courier.id));
   availableCouriers.forEach((courier) => courierNames.set(courier.id, courier.full_name || "Cadete"));
-  if (courierIds.length < MIN_COURIERS) {
-    return Response.json(
-      { error: "Se necesitan al menos 3 cadetes sin una vuelta activa para armar la propuesta." },
-      { status: 409 },
-    );
+  const fixedOrders = new Map<string, string>();
+  const assignedOrders: Pedido[] = [];
+  for (const route of activeRoutes) {
+    if (route.status !== "assigned" || !courierIds.includes(route.courier_id)) continue;
+    for (const stop of route.route_orders ?? []) {
+      if (!stop.orders || (stop.orders as Pedido & { status?: string }).status === "delivered") continue;
+      fixedOrders.set(stop.orders.id, route.courier_id);
+      assignedOrders.push(withDelysoftNumbers(stop.orders));
+    }
   }
 
   const apiKey = process.env.OPENROUTESERVICE_API_KEY;
@@ -274,7 +285,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const fields = "id, order_number, customer_name, delivery_address, delivery_latitude, delivery_longitude, zone";
   const [readyResult, unreadyResult] = await Promise.all([
     supabase.from("orders").select(fields).eq("status", "ready").order("created_at", { ascending: true }),
     // Recommend orders that are in the kitchen queue or already being prepared.
@@ -288,29 +298,28 @@ export async function POST(request: Request) {
     );
   }
 
-  const ready = (readyResult.data ?? []) as Pedido[];
-  const unready = (unreadyResult.data ?? []) as Pedido[];
-  const planningOrders = ready;
+  const ready = withDelysoftNumbers((readyResult.data ?? []) as Pedido[]);
+  const unready = withDelysoftNumbers((unreadyResult.data ?? []) as Pedido[]);
+  const planningOrders = [...new Map([...assignedOrders, ...ready].map((order) => [order.id, order])).values()];
   const missing = planningOrders.filter((pedido) => !conCoordenadas(pedido));
-  if (missing.length > 0) {
+  if (missing.some((pedido) => fixedOrders.has(pedido.id))) {
     return Response.json(
       {
-        error: "Hay pedidos listos sin coordenadas exactas. Volvé a seleccionar sus direcciones antes de optimizar.",
+        error: "Hay pedidos ya asignados sin coordenadas exactas. Revisá esas direcciones antes de optimizar su vuelta.",
         missingOrderNumbers: missing.map((pedido) => pedido.order_number),
       },
       { status: 409 },
     );
   }
-  const readyWithCoordinates = planningOrders.filter(conCoordenadas);
-  if (readyWithCoordinates.length > courierIds.length * MAX_STOPS_PER_COURIER) {
-    return Response.json(
-      { error: `La cantidad de pedidos listos supera la capacidad de ${courierIds.length} cadetes.` },
-      { status: 422 },
-    );
-  }
+  const allPlanningOrders = planningOrders.filter(conCoordenadas);
+  // Recommend a workable batch instead of refusing to plan a larger queue.
+  // Existing assignments come first and are never silently dropped.
+  const batchSize = Math.max(MAX_PLANNING_ORDERS, assignedOrders.length);
+  const readyWithCoordinates = allPlanningOrders.slice(0, batchSize);
+  const deferredOrders = allPlanningOrders.slice(batchSize);
 
   try {
-    const basePlan = await proponerVueltas(readyWithCoordinates, courierIds, courierNames, apiKey);
+    const basePlan = await proponerVueltas(readyWithCoordinates, courierIds, courierNames, apiKey, fixedOrders);
     const baseRoutes = basePlan.routes;
     const totalDuration = (routes: typeof baseRoutes) => routes.reduce((total, route) => total + route.durationSeconds, 0);
     const totalDistance = (routes: typeof baseRoutes) => routes.reduce((total, route) => total + route.distanceMeters, 0);
@@ -335,17 +344,17 @@ export async function POST(request: Request) {
       .sort((a, b) => a.proximity - b.proximity)
       .slice(0, MAX_RECOMMENDATIONS);
 
-    const evaluatedRecommendations = readyWithCoordinates.length >= courierIds.length * MAX_STOPS_PER_COURIER ? [] : await Promise.all(
+    const evaluatedRecommendations = readyWithCoordinates.length >= courierIds.length * MAX_TRIP_ORDERS ? [] : await Promise.all(
       candidates.map(async ({ pedido }) => {
         try {
-          const candidatePlan = await proponerVueltas([...readyWithCoordinates, pedido], courierIds, courierNames, apiKey);
+          const candidatePlan = await proponerVueltas([...readyWithCoordinates, pedido], courierIds, courierNames, apiKey, fixedOrders);
           const candidateRoutes = candidatePlan.routes;
           const assignedRoute = candidateRoutes.find((route) => route.stops.some((stop) => stop.id === pedido.id));
           if (!assignedRoute) return null;
           return {
             order: pedido,
-            recommendedCourierId: assignedRoute?.courierId ?? null,
-            recommendedCourierName: assignedRoute?.courierName ?? null,
+            recommendedCourierId: assignedRoute.courierId,
+            recommendedCourierName: assignedRoute.courierId ? assignedRoute.courierName : null,
             additionalSeconds: Math.max(0, totalDuration(candidateRoutes) - totalDuration(baseRoutes)),
             additionalMeters: Math.max(0, totalDistance(candidateRoutes) - totalDistance(baseRoutes)),
           };
@@ -360,7 +369,9 @@ export async function POST(request: Request) {
     return Response.json(
       {
         routes: baseRoutes,
-        unassigned: basePlan.unassigned,
+        planningOnly: availableCouriers.length === 0,
+        unassigned: [...basePlan.unassigned, ...deferredOrders, ...missing],
+        readyWithoutCoordinates: missing.length,
         recommendations,
         unreadyWithoutCoordinates: unready.length - unreadyWithCoordinates.length,
       },

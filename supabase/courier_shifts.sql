@@ -294,12 +294,15 @@ set search_path = ''
 as $function$
 declare
   v_route_id uuid;
+  v_route public.delivery_routes%rowtype;
+  v_active_count integer := 0;
+  v_last_stop integer := 0;
   v_shift_id uuid;
   v_requested_count integer;
   v_ready_count integer;
 begin
   if auth.uid() is null
-     or private.current_user_role() not in ('admin', 'operations') then
+     or coalesce(private.current_user_role(), '') not in ('admin', 'operations') then
     raise exception 'Solo operaciones puede asignar vueltas.';
   end if;
 
@@ -315,21 +318,28 @@ begin
   select s.id
   into v_shift_id
   from public.courier_shifts as s
-  where s.courier_id = p_courier_id and s.ended_at is null
+  where s.courier_id = p_courier_id and s.ended_at is null and s.is_available
   for update;
 
   if not found then
-    raise exception 'Iniciá un turno para el cadete antes de asignar la vuelta.';
+    raise exception 'El cadete debe ingresar y marcarse disponible antes de recibir pedidos.';
   end if;
 
-  if exists (
-    select 1
-    from public.delivery_routes as r
-    where r.courier_id = p_courier_id
-      and r.status in ('assigned', 'on_route')
-  ) then
-    raise exception 'El cadete ya tiene una vuelta activa. Finalizala antes de asignar otra.';
-  end if;
+  -- Lock the route as well: starting the trip and adding stops cannot race.
+  for v_route in
+    select r.* from public.delivery_routes as r
+    where r.courier_id = p_courier_id and r.status in ('assigned', 'on_route')
+    order by r.id for update
+  loop
+    if v_route.status = 'on_route' then
+      raise exception 'El cadete ya salió del local. Elegí otro cadete para estos pedidos.';
+    end if;
+    v_active_count := v_active_count + 1;
+    if v_active_count > 1 then
+      raise exception 'El cadete tiene más de una vuelta activa. Revisalas antes de sumar pedidos.';
+    end if;
+    v_route_id := v_route.id;
+  end loop;
 
   if p_order_ids is null or cardinality(p_order_ids) = 0 then
     raise exception 'Seleccioná al menos un pedido.';
@@ -367,12 +377,17 @@ begin
 
   -- Orders without a quoted fee remain assignable. The route_orders trigger
   -- records them in orders_without_fee_count and excludes them from the total.
-  insert into public.delivery_routes (courier_id, assigned_by, status)
-  values (p_courier_id, auth.uid(), 'assigned')
-  returning id into v_route_id;
+  if v_route_id is null then
+    insert into public.delivery_routes (courier_id, assigned_by, status)
+    values (p_courier_id, auth.uid(), 'assigned')
+    returning id into v_route_id;
+  else
+    select coalesce(max(ro.stop_number), 0) into v_last_stop
+    from public.route_orders as ro where ro.route_id = v_route_id;
+  end if;
 
   insert into public.route_orders (route_id, order_id, stop_number)
-  select v_route_id, requested.id, requested.ordinality::integer
+  select v_route_id, requested.id, v_last_stop + requested.ordinality::integer
   from unnest(p_order_ids) with ordinality as requested(id, ordinality);
 
   update public.orders

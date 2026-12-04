@@ -2,6 +2,10 @@
 
 No publiques, despliegues ni promociones cambios a producción sin la aprobación explícita de la usuaria para esa publicación concreta. Una autorización para preparar, probar o desplegar una vista previa no autoriza producción; tampoco cuentan aprobaciones de conversaciones anteriores. Antes de cualquier acción que cambie la versión pública de producción, presenta qué versión se publicará y espera una aprobación explícita. Si no la recibes, detente en vista previa.
 
+## Inicio del servidor local
+
+La búsqueda de direcciones y la optimización necesitan salida HTTPS desde el proceso de Next.js hacia Misushi y OpenRouteService. Al iniciar localhost desde Codex, solicitar permiso de ejecución con acceso a red (`sandbox_permissions: require_escalated`) para `npm run dev -- --hostname 127.0.0.1`. No iniciar el servidor dentro del entorno con red restringida: arranca y muestra la interfaz, pero las consultas externas fallan con `fetch failed` y causa `EACCES`. Si se encuentra un servidor iniciado sin ese permiso, detener únicamente ese proceso y reiniciarlo con el permiso correspondiente; una consulta separada con permiso no cambia los permisos del servidor que ya estaba ejecutándose. Mantener el servidor enlazado a la interfaz local; no crear túneles ni compartirlo públicamente al pedir abrir localhost. Verificar una búsqueda real por `/api/misushi-address` sin mostrar tokens. No eludir el permiso ni desactivar validaciones de TLS.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

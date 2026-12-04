@@ -15,6 +15,8 @@ create table if not exists public.courier_shift_orders (
   assigned_at timestamptz not null,
   primary key (route_id, order_id)
 );
+alter table public.courier_shift_orders add column if not exists delivery_zone_key text;
+
 alter table public.courier_shift_orders enable row level security;
 revoke all on public.courier_shift_orders from public, anon, authenticated;
 grant select on public.courier_shift_orders to authenticated;
@@ -36,8 +38,10 @@ create or replace function public.record_courier_shift_order()
 returns trigger language plpgsql security definer set search_path = '' as $body$
 begin
   insert into public.courier_shift_orders
-    (route_id, order_id, shift_id, courier_id, order_number, delivery_address, delivery_fee, zone, assigned_at)
-  select r.id, o.id, s.id, r.courier_id, o.order_number, o.delivery_address, o.delivery_fee, o.zone, r.created_at
+    (route_id, order_id, shift_id, courier_id, order_number, delivery_address, delivery_fee, zone, assigned_at, delivery_zone_key)
+  select r.id, o.id, s.id, r.courier_id, o.order_number, o.delivery_address, o.delivery_fee, o.zone, clock_timestamp(),
+    case when nullif(o.delivery_zone_id, '') is not null then 'id:' || o.delivery_zone_id
+      else 'name:' || lower(coalesce(nullif(btrim(o.zone), ''), 'sin zona')) end
   from public.delivery_routes r join public.orders o on o.id = new.order_id
   join public.courier_shifts s on s.courier_id = r.courier_id and s.ended_at is null
   where r.id = new.route_id;

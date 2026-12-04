@@ -1,10 +1,14 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
-import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DespachoMapa, { type PropuestaMapa } from "./DespachoMapa";
 import { createClient } from "../../utils/supabase/client";
 import CerrarTurno from "./CerrarTurno";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
+import { withDelysoftNumbers } from "../../utils/order-numbers";
+import { couriersForDispatch } from "../../utils/dispatch-couriers";
+import { MAX_TRIP_ORDERS } from "../../utils/trip-groups";
+import { retainCurrentTrips, type ActiveTripContext } from "../../utils/current-trip-groups";
 
 type PedidoDashboard = {
   id: string;
@@ -17,7 +21,7 @@ type PedidoDashboard = {
   status: string;
 };
 type CadeteDashboard = { id: string; full_name: string | null };
-type RutaDashboard = { courier_id: string; status: string };
+type RutaDashboard = { id: string; courier_id: string; status: string; route_orders: { order_id: string }[] };
 type Recomendacion = {
   order: PedidoDashboard;
   recommendedCourierName: string | null;
@@ -25,12 +29,16 @@ type Recomendacion = {
   additionalMeters: number;
 };
 type RespuestaRecomendaciones = {
+  stale?: boolean;
+  routes?: PropuestaMapa[];
+  readyWithoutCoordinates?: number;
   recommendations: Recomendacion[];
   unreadyWithoutCoordinates: number;
   error?: string;
+  planningOnly?: boolean;
 };
 
-const BASE_MISUSHI = { lat: -34.914198, lng: -56.1589803 };
+
 
 export default function DashboardOperaciones() {
   const [pedidosListos, setPedidosListos] = useState<PedidoDashboard[]>([]);
@@ -45,75 +53,65 @@ export default function DashboardOperaciones() {
   const [recomendaciones, setRecomendaciones] = useState<RespuestaRecomendaciones | null>(null);
   const [errorRecomendaciones, setErrorRecomendaciones] = useState("");
   const firmaDatos = useRef("");
+  const primerCalculoRef = useRef(false);
+  const calculandoRef = useRef(false);
+  const contextoPlanRef = useRef<{ ready: PedidoDashboard[]; active: ActiveTripContext[] }>({ ready: [], active: [] });
+  const mapaRef = useRef<HTMLDivElement>(null);
+  const [enfoque, setEnfoque] = useState<{ id: string; version: number } | null>(null);
+  const pedidoEnfocado = [...pedidosListos, ...pedidosCocina].find((pedido) => pedido.id === enfoque?.id) ?? null;
+  function verEnMapa(pedido: PedidoDashboard) {
+    setEnfoque((actual) => ({ id: pedido.id, version: (actual?.version ?? 0) + 1 }));
+    mapaRef.current?.focus({ preventScroll: true });
+    mapaRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
 
   const cadetesDisponibles = useMemo(
     () => cadetes.filter((cadete) => presentes.includes(cadete.id) && !rutasActivas.some((ruta) => ruta.courier_id === cadete.id)),
     [cadetes, rutasActivas, presentes],
   );
+  const cadetesDespacho = useMemo(() => couriersForDispatch(cadetes, presentes, rutasActivas), [cadetes, presentes, rutasActivas]);
 
   const cargarDatos = useCallback(async () => {
     const supabase = createClient();
     const [pedidos, cocina, perfiles, rutas, presencia] = await Promise.all([
-      supabase.from("orders").select("id, order_number, customer_name, delivery_address, delivery_latitude, delivery_longitude, zone, status").eq("status", "ready").order("created_at", { ascending: true }),
-      supabase.from("orders").select("id").in("status", ["pending", "preparing"]),
+      supabase.from("orders").select("*").eq("status", "ready").order("created_at", { ascending: true }),
+      supabase.from("orders").select("*").in("status", ["pending", "preparing"]),
       supabase.from("profiles").select("id, full_name").eq("role", "courier"),
-      supabase.from("delivery_routes").select("courier_id, status").in("status", ["assigned", "on_route"]),
+      supabase.from("delivery_routes").select("id, courier_id, status, route_orders(order_id)").in("status", ["assigned", "on_route"]),
       supabase.from("courier_shifts").select("courier_id").is("ended_at", null).eq("is_available", true),
     ]);
     const cargaError = pedidos.error ?? cocina.error ?? perfiles.error ?? rutas.error ?? presencia.error;
     if (cargaError) {
       setError("No se pudo cargar el resumen. Revisá la conexión e intentá actualizar.");
       setCargando(false);
-      return;
+      return false;
     }
-    setPedidosListos((pedidos.data ?? []) as PedidoDashboard[]);
-    setPedidosCocina((cocina.data ?? []) as PedidoDashboard[]);
+    const listos = withDelysoftNumbers((pedidos.data ?? []) as PedidoDashboard[]);
+    const activas = (rutas.data ?? []) as RutaDashboard[];
+    const active = activas.filter((route) => route.status === "assigned").map((route) => ({ courierId: route.courier_id, orderIds: route.route_orders.map((o) => o.order_id) }));
+    contextoPlanRef.current = { ready: listos, active };
+    setPedidosListos(listos);
+    setPedidosCocina(withDelysoftNumbers((cocina.data ?? []) as PedidoDashboard[]));
     setCadetes((perfiles.data ?? []) as CadeteDashboard[]);
     setRutasActivas((rutas.data ?? []) as RutaDashboard[]);
     setPresentes((presencia.data ?? []).map((s) => s.courier_id));
     const firma = JSON.stringify([pedidos.data, cocina.data, perfiles.data, rutas.data, presencia.data]);
     if (firmaDatos.current && firmaDatos.current !== firma) {
-      setRecomendaciones(null);
-      setErrorRecomendaciones("Cambió la actividad del local. Actualizá la recomendación para ver una propuesta vigente.");
+      setRecomendaciones((actual) => actual ? { ...actual, routes: retainCurrentTrips(actual.routes ?? [], listos, active), recommendations: [], stale: true } : actual);
     }
     firmaDatos.current = firma;
     if (!pedidos.data?.length && !cocina.data?.length) setRecomendaciones(null);
     setError("");
     setCargando(false);
+    return true;
   }, []);
 
   useOperationalUpdates(cargarDatos);
 
-  const puntosMapa = useMemo<PuntoMapa[]>(() => [
-    {
-      id: "misushi-mvd",
-      lat: BASE_MISUSHI.lat,
-      lng: BASE_MISUSHI.lng,
-      titulo: "Local MISUSHI_MVD · salida y regreso",
-      color: "#3A0F3D",
-    },
-    ...pedidosListos
-      .filter((pedido) => Number.isFinite(pedido.delivery_latitude) && Number.isFinite(pedido.delivery_longitude))
-      .map((pedido) => ({
-        id: pedido.id,
-        lat: pedido.delivery_latitude as number,
-        lng: pedido.delivery_longitude as number,
-        titulo: `Pedido #${String(pedido.order_number).padStart(3, "0")}`,
-        numeroPedido: pedido.order_number,
-        detalle: `${pedido.customer_name} · ${pedido.zone} · ${pedido.delivery_address}`,
-        color: "#F04438",
-      })),
-  ], [pedidosListos]);
-
-  const pedidosSinUbicacion = pedidosListos.filter(
-    (pedido) => !Number.isFinite(pedido.delivery_latitude) || !Number.isFinite(pedido.delivery_longitude),
-  );
-
   const actualizarRecomendaciones = useCallback(async () => {
-    if (cadetesDisponibles.length < 3) {
-      setErrorRecomendaciones("Para calcular recomendaciones hacen falta 3 cadetes libres.");
-      return;
-    }
+    if (calculandoRef.current) return;
+    calculandoRef.current = true;
+    primerCalculoRef.current = true;
     setCargandoRecomendaciones(true);
     setErrorRecomendaciones("");
     try {
@@ -125,19 +123,27 @@ export default function DashboardOperaciones() {
           "Content-Type": "application/json",
           ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify({ courierIds: cadetesDisponibles.slice(0, 3).map((cadete) => cadete.id) }),
+        body: JSON.stringify({ courierIds: cadetesDespacho.filter((c) => (c.vuelta?.cantidad ?? 0) < MAX_TRIP_ORDERS).slice(0, 3).map((cadete) => cadete.id) }),
       });
       const result = await response.json() as RespuestaRecomendaciones;
       if (!response.ok) throw new Error(result.error || "No se pudieron calcular las recomendaciones.");
-      if (firmaInicial !== firmaDatos.current) throw new Error("Los pedidos cambiaron mientras calculábamos. Volvé a actualizar la recomendación.");
-      setRecomendaciones(result);
+      const stale = firmaInicial !== firmaDatos.current;
+      const context = contextoPlanRef.current;
+      setRecomendaciones({ ...result, routes: retainCurrentTrips(result.routes ?? [], context.ready, context.active), stale, recommendations: stale ? [] : result.recommendations });
     } catch (error) {
       setErrorRecomendaciones(error instanceof Error ? error.message : "No se pudieron calcular las recomendaciones.");
-      setRecomendaciones(null);
+      setRecomendaciones((actual) => actual ? { ...actual, stale: true, recommendations: [] } : actual);
     } finally {
       setCargandoRecomendaciones(false);
+      calculandoRef.current = false;
     }
-  }, [cadetesDisponibles]);
+  }, [cadetesDespacho]);
+
+  useEffect(() => {
+    if (cargando || pedidosListos.length < 3 || primerCalculoRef.current) return;
+    const timer = setTimeout(() => { if (!primerCalculoRef.current) void actualizarRecomendaciones(); }, 0);
+    return () => clearTimeout(timer);
+  }, [cargando, pedidosListos.length, actualizarRecomendaciones]);
 
   const alternarRecomendaciones = () => {
     const abrir = !recomendacionesAbiertas;
@@ -146,63 +152,33 @@ export default function DashboardOperaciones() {
   };
 
   return (
-    <div className="space-y-8">
-      <CerrarTurno />
+    <div className="space-y-5">
       {error && <p role="alert" className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4 text-sm">{error}</p>}
 
       <section aria-label="Resumen del turno" className="mb-1 grid grid-cols-3 gap-2 sm:gap-5">
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
-          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Pedidos listos</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Listos</p>
           <p className="mt-2 text-2xl font-bold sm:mt-3 sm:text-4xl">{cargando ? "—" : pedidosListos.length}</p>
-          <p className="mt-1 text-sm leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Esperando cadete</p>
         </div>
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
           <p className="text-sm leading-tight text-[#765E73] sm:text-sm">En cocina</p>
           <p className="mt-2 text-2xl font-bold text-[#B794F4] sm:mt-3 sm:text-4xl">{cargando ? "—" : pedidosCocina.length}</p>
-          <p className="mt-1 text-sm leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Pendientes o en preparación</p>
         </div>
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
-          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Cadetes disponibles</p>
+          <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Cadetes libres</p>
           <p className="mt-2 text-2xl font-bold text-[#3A0F3D] sm:mt-3 sm:text-4xl">{cargando ? "—" : cadetesDisponibles.length}</p>
-          <p className="mt-1 text-sm leading-tight text-[#8A7788] sm:mt-2 sm:text-xs">Sin vuelta activa</p>
         </div>
       </section>
 
-      <section className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-xs font-semibold sm:text-lg">Pedidos listos en el mapa</h3>
-            <p className="mt-1 text-sm text-[#765E73] sm:text-sm">Todos los puntos listos para salir y el local como referencia para organizar la vuelta.</p>
-          </div>
-          <span className="rounded-full bg-[#FF8F7A]/25 px-3 py-1 text-sm font-semibold">{pedidosListos.length} listos</span>
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
-          <div className="min-w-0">
-            <MapaInteractivo puntos={puntosMapa} altura="h-[300px] sm:h-[420px] xl:h-[520px]" ajustarAPuntos etiqueta="Mapa con todos los pedidos listos y el local" />
-          </div>
-          <div className="min-w-0 overflow-hidden">
-            <h4 className="mb-2 text-sm font-semibold uppercase tracking-wide text-[#765E73] sm:mb-3 sm:text-sm">Paradas listas</h4>
-            {pedidosListos.length === 0 ? <p className="rounded-lg bg-[#FAF7F1] p-4 text-sm text-[#765E73]">Todavía no hay pedidos listos.</p> : (
-              <ol className="max-h-[300px] space-y-1 overflow-y-auto pr-0.5 sm:max-h-[520px] sm:space-y-2 sm:pr-1">
-                {pedidosListos.map((pedido) => (
-                  <li key={pedido.id} className="rounded-lg border border-[#E8DCE7] bg-[#FAF7F1] p-1.5 sm:p-3">
-                    <strong className="block break-words text-sm leading-tight sm:text-sm">#{String(pedido.order_number).padStart(3, "0")} · {pedido.customer_name}</strong>
-                    <p className="mt-1 break-words text-xs leading-tight text-[#765E73] sm:text-xs">{pedido.zone} · {pedido.delivery_address}</p>
-                    {(!Number.isFinite(pedido.delivery_latitude) || !Number.isFinite(pedido.delivery_longitude)) && <p className="mt-1 text-xs text-[#B34F47] sm:text-xs">Sin ubicación</p>}
-                  </li>
-                ))}
-              </ol>
-            )}
-            {pedidosSinUbicacion.length > 0 && <p className="mt-3 text-xs text-[#765E73]">{pedidosSinUbicacion.length} pedidos listos no tienen coordenadas exactas.</p>}
-          </div>
-        </div>
-      </section>
+      <div ref={mapaRef} tabIndex={-1} aria-label="Mapa del despacho" className="scroll-mt-4 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
+        <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={recomendaciones?.routes} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void actualizarRecomendaciones()} calculando={cargandoRecomendaciones} planCalculado={Boolean(recomendaciones)} errorCalculo={errorRecomendaciones} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={recomendaciones?.stale} />
+      </div>
 
       <section className="overflow-hidden rounded-xl border border-[#E8DCE7] bg-[#FFFFFF]">
         <button type="button" onClick={alternarRecomendaciones} aria-expanded={recomendacionesAbiertas} className="flex w-full items-center justify-between gap-4 p-5 text-left sm:p-6">
           <span>
             <span className="block text-sm font-bold tracking-[0.16em] text-[#3A0F3D]">RECOMENDACIÓN</span>
-            <span className="mt-1 block text-sm text-[#765E73]">Pedidos pendientes o en preparación que podrían sumarse con poco desvío.</span>
+            <span className="mt-1 block text-sm text-[#765E73]">Pedidos de cocina que conviene sumar</span>
           </span>
           <span aria-hidden="true" className="text-2xl text-[#3A0F3D]">{recomendacionesAbiertas ? "−" : "+"}</span>
         </button>
@@ -216,11 +192,14 @@ export default function DashboardOperaciones() {
             </div>
             {cargandoRecomendaciones && <p role="status" className="text-sm text-[#765E73]">Buscando los pedidos que mejor encajan en las vueltas…</p>}
             {errorRecomendaciones && <p role="alert" className="rounded-lg bg-[#FAF7F1] p-4 text-sm text-[#765E73]">{errorRecomendaciones}</p>}
-            {!cargandoRecomendaciones && !errorRecomendaciones && recomendaciones && (
+            {recomendaciones?.planningOnly && <p className="mb-3 text-sm text-[#765E73]">Recomendación sin asignar. Podés elegir un cadete cuando quede disponible.</p>}
+            {recomendaciones?.stale && <p role="status" className="mb-3 text-sm text-[#765E73]">Actualizá la recomendación para comparar los pedidos de cocina actuales. Los grupos de colores vigentes se conservan.</p>}
+            {!cargandoRecomendaciones && !errorRecomendaciones && recomendaciones && !recomendaciones.stale && (
               recomendaciones.recommendations.length > 0 ? (
                 <ul className="space-y-3">
                   {recomendaciones.recommendations.map((item) => (
-                    <li key={item.order.id} className="rounded-lg border border-[#E8DCE7] bg-[#FAF7F1] p-4">
+                    <li key={item.order.id} className="overflow-hidden rounded-lg border border-[#E8DCE7] bg-[#FAF7F1]">
+                      <button type="button" onClick={() => verEnMapa(item.order)} aria-label={`Ver pedido ${item.order.order_number} en el mapa`} className="block min-h-14 w-full p-4 text-left transition hover:bg-[#B794F4]/10 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <strong>Pedido #{String(item.order.order_number).padStart(3, "0")} · {item.order.customer_name}</strong>
@@ -229,6 +208,8 @@ export default function DashboardOperaciones() {
                         <span className="rounded-full bg-[#B794F4]/20 px-3 py-1 text-xs font-semibold">{item.recommendedCourierName ? `Sugerido para ${item.recommendedCourierName}` : "Puede sumarse a la vuelta"}</span>
                       </div>
                       <p className="mt-3 text-sm text-[#3A0F3D]">Desvío estimado: +{Math.round(item.additionalSeconds / 60)} min · +{(item.additionalMeters / 1000).toFixed(1)} km</p>
+                      <span className="mt-3 inline-flex items-center gap-2 text-sm font-semibold">Ver en mapa ↗</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -238,6 +219,7 @@ export default function DashboardOperaciones() {
           </div>
         )}
       </section>
+      <details className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4"><summary className="flex min-h-12 cursor-pointer items-center font-semibold">Turno del local</summary><CerrarTurno /></details>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
+import CerrarVuelta from "../components/CerrarVuelta";
 import { createClient } from "../../utils/supabase/client";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 
@@ -17,7 +18,7 @@ type Turno = {
   assigned_order_count: number;
   orders_without_fee_count: number;
 };
-type RutaActiva = { courier_id: string; status: "assigned" | "on_route" };
+type RutaActiva = { id: string; courier_id: string; status: "assigned" | "on_route"; route_orders: { order_id: string; orders: { status: string } | null }[] };
 
 const TURNOS = [
   { value: "11:30-15:30", label: "11:30 a 15:30" },
@@ -55,7 +56,7 @@ export default function CadetesPage() {
     if (!auth.user) {
       setError("Iniciá sesión para consultar los cadetes.");
       setCargando(false);
-      return;
+      return false;
     }
 
     const { data: perfil, error: errorPerfil } = await supabase
@@ -66,7 +67,7 @@ export default function CadetesPage() {
     if (errorPerfil || !["admin", "operations"].includes(perfil?.role ?? "")) {
       setError("Esta sección es solo para el personal de operaciones.");
       setCargando(false);
-      return;
+      return false;
     }
 
     const [perfiles, turnosActivos, rutas] = await Promise.all([
@@ -77,21 +78,22 @@ export default function CadetesPage() {
         .is("ended_at", null),
       supabase
         .from("delivery_routes")
-        .select("courier_id, status")
+        .select("id, courier_id, status, route_orders(order_id, orders(status))")
         .in("status", ["assigned", "on_route"]),
     ]);
     const errorCarga = perfiles.error ?? turnosActivos.error ?? rutas.error;
     if (errorCarga) {
       setError("No se pudo cargar la sección Cadetes. Aplicá la actualización de Supabase e intentá de nuevo.");
       setCargando(false);
-      return;
+      return false;
     }
 
     setCadetes((perfiles.data ?? []) as Cadete[]);
     setTurnos((turnosActivos.data ?? []) as Turno[]);
-    setRutasActivas((rutas.data ?? []) as RutaActiva[]);
+    setRutasActivas((rutas.data ?? []) as unknown as RutaActiva[]);
     setError("");
     setCargando(false);
+    return true;
   }, []);
 
   useOperationalUpdates(cargarDatos);
@@ -196,6 +198,7 @@ export default function CadetesPage() {
                     </span>
                   </div>
 
+                  {rutasCadete.map((ruta) => <div key={ruta.id} className="mt-4 rounded-2xl border border-[#B794F4]/50 bg-white p-3 sm:p-4"><p className="text-sm font-semibold">Vuelta actual · {ruta.route_orders.length} pedidos</p><CerrarVuelta rutaId={ruta.id} cadete={cadete.full_name || "Cadete"} pendientes={ruta.route_orders.filter((pedido) => pedido.orders?.status !== "delivered").length} pedidosIds={ruta.route_orders.map((pedido) => pedido.order_id)} onCambio={cargarDatos} /></div>)}
                   {turno ? (
                     <>
                       <div className="mt-3 grid grid-cols-2 gap-1.5 sm:mt-5 sm:gap-3">

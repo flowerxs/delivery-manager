@@ -2,12 +2,16 @@
 
 import { useEffect, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
+import ConexionDelysoftDemo from "../components/ConexionDelysoftDemo";
+import VerificarDireccionDelysoft from "../components/VerificarDireccionDelysoft";
 import { createClient } from "../../utils/supabase/client";
+import { registerManualRefresh } from "../../utils/supabase/manual-refresh";
 
 type EstadoPedido = "Pendiente" | "Preparando" | "Listo" | "Asignado" | "En camino" | "Entregado";
 
 type Pedido = {
   id: string;
+  verificarDireccion: boolean;
   numero: string;
   cliente: string;
   telefono: string;
@@ -22,6 +26,7 @@ type Pedido = {
 type PedidoDeBase = {
   id: string;
   order_number: number;
+  delysoft_order_number?: number | null;
   customer_name: string;
   customer_phone: string | null;
   delivery_address: string;
@@ -58,7 +63,8 @@ const estadoDeBase: Record<string, EstadoPedido> = {
 function convertirPedido(fila: PedidoDeBase): Pedido {
   return {
     id: fila.id,
-    numero: String(fila.order_number).padStart(3, "0"),
+    verificarDireccion: fila.delysoft_order_number != null && (fila.delivery_latitude == null || fila.delivery_longitude == null || fila.delivery_fee == null),
+    numero: String(fila.delysoft_order_number ?? fila.order_number).padStart(3, "0"),
     cliente: fila.customer_name,
     telefono: fila.customer_phone ?? "",
     direccion: fila.delivery_address,
@@ -153,11 +159,11 @@ export default function Pedidos() {
         setRequiereSesion(true);
         setCargando(false);
         setListaPedidos([]);
-        return;
+        return false;
       }
       const { data, error } = await supabase
         .from("orders")
-        .select("id, order_number, customer_name, customer_phone, delivery_address, delivery_latitude, delivery_longitude, zone, delivery_zone_id, delivery_fee, status, created_at")
+        .select("*")
         .order("created_at", { ascending: false });
 
       if (!activo) return;
@@ -166,7 +172,7 @@ export default function Pedidos() {
         if (error.code === "42501") {
           setMensajeError("La cuenta actual no tiene permiso para consultar pedidos. Si ingresaste como personal del local, hay que revisar los permisos de Supabase.");
           setCargando(false);
-          return;
+          return false;
         }
         const detalle =
           process.env.NODE_ENV === "development" ? ` Detalle: ${error.message}` : "";
@@ -174,12 +180,13 @@ export default function Pedidos() {
           `No se pudieron cargar los pedidos. Revisá la conexión e intentá actualizar.${detalle}`,
         );
         setCargando(false);
-        return;
+        return false;
       }
 
       setListaPedidos(((data ?? []) as PedidoDeBase[]).map(convertirPedido));
       setMensajeError("");
       setCargando(false);
+      return true;
     };
 
     void cargarRol();
@@ -203,10 +210,15 @@ export default function Pedidos() {
       .subscribe();
 
     const actualizarManualmente = () => { void cargarRol(); void cargarPedidos(); };
+    const unregister = registerManualRefresh(async () => {
+      await cargarRol();
+      return cargarPedidos();
+    });
     window.addEventListener("operaciones:actualizar", actualizarManualmente);
 
     return () => {
       activo = false;
+      unregister();
       cambiosSesion.subscription.unsubscribe();
       window.removeEventListener("operaciones:actualizar", actualizarManualmente);
       void supabase.removeChannel(canal);
@@ -440,6 +452,7 @@ export default function Pedidos() {
       <div className="mx-auto max-w-7xl">
       <SectionHeader eyebrow="Gestión de pedidos" title="Pedidos" description="Consultá y organizá los pedidos del restaurante." />
       {requiereSesion && !mostrarFormulario && <AvisoSesion />}
+      {puedeGestionarPedidos && <ConexionDelysoftDemo />}
       {puedeGestionarPedidos && (
         <button
           type="button"
@@ -651,6 +664,7 @@ export default function Pedidos() {
               </div>
 
               <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-3">
+                {puedeGestionarPedidos && pedido.verificarDireccion && !["Asignado", "En camino", "Entregado"].includes(pedido.estado) && <VerificarDireccionDelysoft id={pedido.id} address={pedido.direccion} number={pedido.numero} />}
                 <span className="rounded-full bg-[#F3EAF3] px-2 py-1 text-sm text-[#3A0F3D] sm:px-3 sm:text-sm">
                   {pedido.estado}
                 </span>

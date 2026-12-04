@@ -6,12 +6,28 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "../../utils/supabase/client";
 import ThemeToggle from "./ThemeToggle";
+import { requestManualRefresh } from "../../utils/supabase/manual-refresh";
+import ConexionDelysoft from "./ConexionDelysoft";
 
 export default function SessionControl() {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [esCadete, setEsCadete] = useState(false);
+  const [personalId, setPersonalId] = useState<string | null>(null);
+  const [actualizando, setActualizando] = useState(false);
+  const [resultadoActualizacion, setResultadoActualizacion] = useState("");
+
+  async function actualizar() {
+    setActualizando(true);
+    setResultadoActualizacion("");
+    try {
+      await requestManualRefresh();
+      setResultadoActualizacion("Datos actualizados.");
+    } catch (e) {
+      setResultadoActualizacion(e instanceof Error ? e.message : "No se pudo actualizar. Intentá de nuevo.");
+    } finally { setActualizando(false); }
+  }
 
   useEffect(() => {
     let vigente = true;
@@ -20,6 +36,7 @@ export default function SessionControl() {
       if (!vigente) return;
       const courier = data?.role === "courier";
       setEsCadete(courier);
+      setPersonalId(["admin", "operations"].includes(data?.role ?? "") ? user.id : null);
       if (courier && pathname === "/") router.replace("/rutas");
     });
     return () => { vigente = false; };
@@ -67,9 +84,9 @@ export default function SessionControl() {
             <span className="ml-2 hidden text-xs font-normal text-[#765E73] sm:inline">Cada entrega en su lugar.</span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button type="button" onClick={() => window.dispatchEvent(new Event("operaciones:actualizar"))}
+            <button type="button" disabled={actualizando} aria-busy={actualizando} onClick={() => void actualizar()}
               className="min-h-12 rounded-xl border border-[#D6C6D8] bg-[#F3EAF3] px-3 py-2 text-sm font-semibold text-[#3A0F3D]"
-              title="Consultar los datos actuales sin cerrar formularios ni recalcular vueltas">↻ Actualizar</button>
+              title="Consultar los datos actuales sin cerrar formularios ni recalcular vueltas">{actualizando ? "Actualizando…" : "↻ Actualizar"}</button>
             <ThemeToggle />
             <span className="hidden max-w-28 truncate text-xs sm:inline">{username}</span>
             <button
@@ -81,11 +98,13 @@ export default function SessionControl() {
             </button>
           </div>
         </div>
+        {resultadoActualizacion && <p role="status" className="mx-auto max-w-7xl px-4 pb-2 text-sm">{resultadoActualizacion}</p>}
       </header>
+      {personalId === user.id && <ConexionDelysoft key={user.id} userId={user.id} />}
 
       <nav
         aria-label="Navegación principal"
-        className={`fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "lg:hidden"}`}
+        className={`fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "xl:hidden"}`}
       >
         <div className="mx-auto flex max-w-lg items-stretch justify-around px-2">
           {sections.map(({ href, label }) => {

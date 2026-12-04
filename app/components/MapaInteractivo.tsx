@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Layer, Map as LeafletMap } from "leaflet";
+import { attachOrderDrag } from "../../utils/map-order-drag";
 
 type Coordenada = { lat: number; lng: number };
 export type PuntoMapa = Coordenada & {
@@ -10,19 +11,27 @@ export type PuntoMapa = Coordenada & {
   detalle?: string;
   color?: string;
   numeroPedido?: number;
+  seleccionado?: boolean;
+  soloVista?: boolean;
+  destacado?: boolean;
+  grupo?: string;
 };
 
 const CENTRO_MONTEVIDEO = { lat: -34.9011, lng: -56.1645 };
+const RUTA_VACIA: Array<{ latitude: number; longitude: number }> = [];
 
 export default function MapaInteractivo({
   puntos,
-  ruta = [],
+  ruta = RUTA_VACIA,
   altura,
   centroInicial = CENTRO_MONTEVIDEO,
   zoomInicial = 12,
   centrarEnId,
+  enfoqueVersion = 0,
   ajustarAPuntos = false,
   etiqueta = "Mapa",
+  onPuntoClick,
+  onPedidoArrastre,
 }: {
   puntos: PuntoMapa[];
   ruta?: Array<{ latitude: number; longitude: number }>;
@@ -30,14 +39,24 @@ export default function MapaInteractivo({
   centroInicial?: Coordenada;
   zoomInicial?: number;
   centrarEnId?: string | null;
+  enfoqueVersion?: number;
   ajustarAPuntos?: boolean;
   etiqueta?: string;
+  onPuntoClick?: (id: string) => void;
+  onPedidoArrastre?: (id: string, fase: "inicio" | "mover" | "soltar" | "cancelar", x: number, y: number) => void;
 }) {
   const elementoRef = useRef<HTMLDivElement | null>(null);
   const mapaRef = useRef<LeafletMap | null>(null);
   const capasRef = useRef<Layer[]>([]);
   const firmaAjusteRef = useRef("");
+  const firmaFocoRef = useRef("");
   const [mapaListo, setMapaListo] = useState(false);
+  const clickRef = useRef(onPuntoClick);
+  const arrastreRef = useRef(onPedidoArrastre);
+  useEffect(() => { arrastreRef.current = onPedidoArrastre; }, [onPedidoArrastre]);
+  const arrastrable = Boolean(onPedidoArrastre);
+  useEffect(() => { clickRef.current = onPuntoClick; }, [onPuntoClick]);
+  const seleccionable = Boolean(onPuntoClick);
 
   useEffect(() => {
     let cancelado = false;
@@ -80,7 +99,10 @@ export default function MapaInteractivo({
     const mapa = mapaRef.current;
     if (!mapaListo || !mapa) return;
 
+    let cancelado = false;
+    const limpiezas: Array<() => void> = [];
     void import("leaflet").then((leaflet) => {
+      if (cancelado) return;
       capasRef.current.forEach((capa) => capa.remove());
       capasRef.current = [];
 
@@ -92,6 +114,30 @@ export default function MapaInteractivo({
       }
 
       for (const punto of puntos) {
+        if (seleccionable && !punto.soloVista && punto.numeroPedido !== undefined) {
+          const boton = document.createElement("button");
+          boton.type = "button";
+          boton.className = `dispatch-map-button${punto.seleccionado ? " is-selected" : ""}${punto.destacado ? " is-focused" : ""}`;
+          boton.textContent = `#${String(punto.numeroPedido).padStart(3, "0")}`;
+          if (punto.color) { boton.style.backgroundColor = punto.color; boton.style.color = "#FFFFFF"; }
+          if (punto.grupo) {
+            const grupo = document.createElement("small"); grupo.className = "dispatch-map-group-label"; grupo.textContent = punto.grupo;
+            boton.prepend(grupo);
+          }
+          boton.setAttribute("aria-label", `${punto.seleccionado ? "Quitar" : "Seleccionar"} ${punto.titulo}${punto.grupo ? `, ${punto.grupo}` : ""}`);
+          boton.setAttribute("aria-pressed", String(Boolean(punto.seleccionado)));
+          boton.title = punto.detalle ?? punto.titulo;
+          leaflet.DomEvent.disableClickPropagation(boton);
+          boton.addEventListener("click", () => clickRef.current?.(punto.id));
+          if (arrastrable) {
+            boton.style.touchAction = "none";
+            boton.style.cursor = "grab";
+            limpiezas.push(attachOrderDrag(boton, (fase, x, y) => arrastreRef.current?.(punto.id, fase, x, y)));
+          }
+          const icono = leaflet.divIcon({ html: boton, className: "dispatch-map-marker", iconSize: [52, 48], iconAnchor: [26, 24] });
+          capasRef.current.push(leaflet.marker([punto.lat, punto.lng], { icon: icono, keyboard: false }).addTo(mapa));
+          continue;
+        }
         const popup = document.createElement("div");
         const titulo = document.createElement("strong");
         titulo.textContent = punto.titulo;
@@ -102,7 +148,7 @@ export default function MapaInteractivo({
           popup.appendChild(detalle);
         }
         const marcador = leaflet.circleMarker([punto.lat, punto.lng], {
-          radius: 13,
+          radius: punto.destacado ? 18 : 13,
           color: "#FFFFFF",
           weight: 4,
           fillColor: punto.color ?? "#F04438",
@@ -121,6 +167,7 @@ export default function MapaInteractivo({
           });
         }
         capasRef.current.push(marcador);
+        if (punto.destacado && `${punto.id}:${punto.lat}:${punto.lng}:${enfoqueVersion}` !== firmaFocoRef.current) marcador.openPopup();
       }
 
       const firmaAjuste = puntos.map((punto) => `${punto.id}:${punto.lat}:${punto.lng}`).join("|");
@@ -135,10 +182,15 @@ export default function MapaInteractivo({
 
       if (centrarEnId) {
         const punto = puntos.find((item) => item.id === centrarEnId);
-        if (punto) mapa.setView([punto.lat, punto.lng], 14);
-      }
+        const firma = punto ? `${punto.id}:${punto.lat}:${punto.lng}:${enfoqueVersion}` : "";
+        if (punto && firma !== firmaFocoRef.current) {
+          mapa.setView([punto.lat, punto.lng], Math.max(mapa.getZoom(), 15));
+          firmaFocoRef.current = firma;
+        }
+      } else firmaFocoRef.current = "";
     });
-  }, [ajustarAPuntos, centrarEnId, mapaListo, puntos, ruta]);
+    return () => { cancelado = true; limpiezas.forEach((limpiar) => limpiar()); };
+  }, [ajustarAPuntos, arrastrable, centrarEnId, enfoqueVersion, mapaListo, puntos, ruta, seleccionable]);
 
   return (
     <div
