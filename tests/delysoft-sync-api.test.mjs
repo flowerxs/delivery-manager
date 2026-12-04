@@ -48,6 +48,8 @@ test("the old importer cannot write again before the delivery-only upgrade", asy
 });
 test("stale PC1 data never writes orders; a database failure is not reported as success", async () => {
   const stale = await invoke({ stale: true }); assert.equal(stale.status,503); assert.equal(stale.rpcCalls.length,0);
+  assert.equal(stale.result.code,"PC1_STALE");
+  assert.ok(Number.isFinite(Date.parse(stale.result.capturedAt)));
   assert.equal((await invoke({ rpcError:true })).status,502);
 });
 test("another tablet's recent consultation does not download the snapshot again", async () => {

@@ -39,7 +39,8 @@ export async function POST(request: Request) {
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
     const snapshot = await readDelysoftLive(callWithinBudget, undefined, state.version ?? undefined);
     const age = Date.now() - Date.parse(snapshot.capturedAt);
-    if (age > 15 * 60000 || age < -5 * 60000) return Response.json({ error: "La lectura de PC1 está atrasada. Revisá que Delysoft y el lector sigan funcionando." }, { status: 503, headers });
+    if (age > 15 * 60000) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
+    if (age < -5 * 60000) return Response.json({ error: "La fecha de lectura de PC1 no es válida. Revisá el reloj del equipo y el lector." }, { status: 503, headers });
     const { data: result, error } = await db.rpc("import_delysoft_orders", {
       // The existing orders table requires a non-null phone. Missing contact stays empty,
       // not a made-up number; this also works with the SQL already installed by the store.

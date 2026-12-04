@@ -3,6 +3,7 @@ import { withDelysoftNumbers } from "../../../../utils/order-numbers";
 import { SUPABASE_JWKS } from "../../../../utils/supabase/jwks";
 import { planningCourierSlots } from "../../../../utils/planning-couriers";
 import { MAX_TRIP_ORDERS, TRIP_COLORS, isFeasibleTrip, tripSizes } from "../../../../utils/trip-groups";
+import { compareOrderAge as porAntiguedad } from "../../../../utils/order-age";
 
 const BASE_MISUSHI_MVD = { latitude: -34.914198, longitude: -56.1589803 };
 const MAX_COURIERS = 3;
@@ -19,6 +20,7 @@ type Pedido = {
   delivery_latitude: number | null;
   delivery_longitude: number | null;
   zone: string;
+  created_at?: string;
 };
 type PedidoConCoordenadas = Pedido & {
   delivery_latitude: number;
@@ -95,7 +97,7 @@ async function optimizarOrden(
         id: index + 1,
         location: [pedido.delivery_longitude, pedido.delivery_latitude],
         delivery: [1],
-        priority: fixedOrders.has(pedido.id) ? 100 : 0,
+        priority: fixedOrders.has(pedido.id) ? 100 : Math.max(1, 99 - index),
         // Already assigned stops remain with their actual courier. New stops are flexible.
         skills: [COMMON_COURIER_SKILL, ...(fixedOrders.has(pedido.id) ? [courierIds.indexOf(fixedOrders.get(pedido.id)!) + 1] : [])],
       })),
@@ -183,10 +185,24 @@ async function proponerVueltas(
 ) {
   const fixedCounts = courierIds.map((id) => pedidos.filter((p) => fixedOrders.has(p.id) && fixedOrders.get(p.id) === id).length);
   const capacities = tripSizes(pedidos.length, fixedCounts);
-  // The routing engine chooses which jobs fit geographically. Do not discard the
-  // last order before optimizing: it might be closer than an earlier outlier.
-  const optimized = await optimizarOrden(pedidos, courierIds, apiKey, fixedOrders, capacities);
-  const routes = await Promise.all(optimized.assignments.map(async (assignment, index) => ({
+  // Custody is preserved. Fill the remaining capacity with the oldest ready orders
+  // BEFORE optimizing geography: a closer new order cannot displace an older one.
+  const ordered = [...pedidos].sort(porAntiguedad);
+  const fixed = ordered.filter((p) => fixedOrders.has(p.id));
+  const free = Math.max(0, capacities.reduce((sum, count) => sum + count, 0) - fixed.length);
+  const selected = [...fixed, ...ordered.filter((p) => !fixedOrders.has(p.id)).slice(0, free)].sort(porAntiguedad);
+  const selectedIds = new Set(selected.map((p) => p.id));
+  const waiting = ordered.filter((p) => !selectedIds.has(p.id));
+  const optimized = await optimizarOrden(selected, courierIds, apiKey, fixedOrders, capacities);
+  if (optimized.unassigned.length) {
+    throw new Error(`No se pudo incluir el pedido prioritario #${optimized.unassigned[0].order_number}. Revisá su dirección o armá la vuelta manualmente; no se lo reemplazó por uno más nuevo.`);
+  }
+  const assignments = [...optimized.assignments].sort((a, b) => {
+    const oldestA = [...a.orders].sort(porAntiguedad)[0];
+    const oldestB = [...b.orders].sort(porAntiguedad)[0];
+    return oldestA && oldestB ? porAntiguedad(oldestA, oldestB) : oldestA ? -1 : oldestB ? 1 : 0;
+  });
+  const routes = await Promise.all(assignments.map(async (assignment, index) => ({
     courierId: assignment.courierId,
     courierName: assignment.courierId ? courierNames.get(assignment.courierId) ?? "Cadete" : "Sin asignar",
     stops: assignment.orders,
@@ -196,7 +212,7 @@ async function proponerVueltas(
     existingOrderIds: assignment.orders.filter((p) => fixedOrders.has(p.id)).map((p) => p.id),
     ...await calcularVuelta(assignment.orders, apiKey),
   })));
-  return { routes, unassigned: optimized.unassigned };
+  return { routes, unassigned: waiting };
 }
 
 function conCoordenadas(pedido: Pedido): pedido is PedidoConCoordenadas {
@@ -315,8 +331,11 @@ export async function POST(request: Request) {
   // Recommend a workable batch instead of refusing to plan a larger queue.
   // Existing assignments come first and are never silently dropped.
   const batchSize = Math.max(MAX_PLANNING_ORDERS, assignedOrders.length);
-  const readyWithCoordinates = allPlanningOrders.slice(0, batchSize);
-  const deferredOrders = allPlanningOrders.slice(batchSize);
+  const fixedPlanning = allPlanningOrders.filter((p) => fixedOrders.has(p.id));
+  const waitingPlanning = allPlanningOrders.filter((p) => !fixedOrders.has(p.id)).sort(porAntiguedad);
+  const freeInBatch = Math.max(0, batchSize - fixedPlanning.length);
+  const readyWithCoordinates = [...fixedPlanning, ...waitingPlanning.slice(0, freeInBatch)];
+  const deferredOrders = waitingPlanning.slice(freeInBatch);
 
   try {
     const basePlan = await proponerVueltas(readyWithCoordinates, courierIds, courierNames, apiKey, fixedOrders);
@@ -370,7 +389,7 @@ export async function POST(request: Request) {
       {
         routes: baseRoutes,
         planningOnly: availableCouriers.length === 0,
-        unassigned: [...basePlan.unassigned, ...deferredOrders, ...missing],
+        unassigned: [...basePlan.unassigned, ...deferredOrders, ...missing].sort(porAntiguedad),
         readyWithoutCoordinates: missing.length,
         recommendations,
         unreadyWithoutCoordinates: unready.length - unreadyWithCoordinates.length,

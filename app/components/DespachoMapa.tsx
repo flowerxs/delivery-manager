@@ -7,8 +7,9 @@ import DispatchIcon from "./DispatchIcon";
 import { createClient } from "../../utils/supabase/client";
 import type { DispatchCourier } from "../../utils/dispatch-couriers";
 import { isFeasibleTrip, TRIP_COLORS } from "../../utils/trip-groups";
+import { olderOrdersLeftBehind } from "../../utils/order-age";
 
-type Pedido = { id: string; order_number: number; customer_name: string; delivery_address: string; delivery_latitude: number | null; delivery_longitude: number | null; zone: string };
+type Pedido = { id: string; order_number: number; customer_name: string; delivery_address: string; delivery_latitude: number | null; delivery_longitude: number | null; zone: string; created_at?: string };
 type Cadete = DispatchCourier;
 export type PropuestaMapa = { courierId: string | null; stops: { id: string; delivery_latitude?: number | null; delivery_longitude?: number | null }[]; color?: string; label?: string; feasible?: boolean };
 const SIN_PROPUESTAS: PropuestaMapa[] = [];
@@ -46,6 +47,8 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   const esperando = pedidos.filter((p) => !gruposPorPedido.has(p.id)).length;
   const elegidos = seleccion.flatMap((id) => { const pedido = pedidosPorId.get(id); return pedido ? [pedido] : []; });
   const ids = elegidos.map((p) => p.id);
+  const antiguosSinSeleccionar = olderOrdersLeftBehind(pedidos, ids);
+  const antiguosEnConfirmacion = olderOrdersLeftBehind(pedidos, confirmacion?.ids ?? []);
   const seleccionado = cadetes.find((c) => c.id === cadeteId);
   const recomendada = propuestas.find((r) => r.courierId === cadeteId);
   const recomendadosListos = recomendada?.stops.filter((p) => pedidosPorId.has(p.id)) ?? [];
@@ -110,6 +113,10 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     } finally { enviando.current = false; setOcupado(false); }
   }
   function proponerAsignacion(destino: string, pedidosIds: string[]) {
+    if (olderOrdersLeftBehind(pedidos, pedidosIds).length) {
+      setConfirmacion({ courierId: destino, ids: pedidosIds });
+      return;
+    }
     const propuesta = propuestas.find((p) => p.courierId === destino);
     const listos = propuesta?.stops.filter((p) => pedidosPorId.has(p.id));
     const total = pedidosIds.length + (cadetes.find((c) => c.id === destino)?.vuelta?.cantidad ?? 0);
@@ -173,6 +180,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
           })}</div>}
         </fieldset>
         <div className="dispatch-action-area">
+          {antiguosSinSeleccionar.length > 0 && <p role="status" className="dispatch-warning">Quedan pedidos más antiguos: {antiguosSinSeleccionar.slice(0, 3).map((p) => `#${p.order_number}`).join(", ")}{antiguosSinSeleccionar.length > 3 ? ` y ${antiguosSinSeleccionar.length - 3} más` : ""}.</p>}
           {ids.length > 0 && (!isFeasibleTrip(ids.length + (seleccionado?.vuelta?.cantidad ?? 0)) || fueraDePropuesta) && <p className="dispatch-warning">{!isFeasibleTrip(ids.length + (seleccionado?.vuelta?.cantidad ?? 0)) ? `Esta vuelta tendrá ${ids.length + (seleccionado?.vuelta?.cantidad ?? 0)} pedidos. Se recomiendan 3–4.` : "Cambiaste la vuelta recomendada; puede sumar desvíos."}</p>}
           {recomendada && seleccionado && !coincide && <button type="button" disabled={ocupado || !recomendadosListos.length} onClick={() => { setSeleccion(recomendadosListos.map((p) => p.id)); setAviso(null); }} className="dispatch-use-recommendation">Usar recomendación</button>}
           {!pedidos.length && !ocupado ? <Link href="/pedidos" className="dispatch-assign"><span>Ver pedidos<small>Marcalos listos para armar la vuelta</small></span><DispatchIcon name="arrow" /></Link> : <button type="button" disabled={ocupado || !ids.length || !seleccionado} onClick={() => proponerAsignacion(cadeteId, ids)} className="dispatch-assign">{ocupado ? <><span className="dispatch-spinner" />Asignando…</> : <><span>{paso === 0 ? "Elegí uno o varios pedidos" : paso === 1 ? cadetes.length ? "Elegí un cadete" : "Sin cadetes disponibles" : `${seleccionado?.vuelta ? "Sumar" : "Asignar"} ${ids.length === 1 ? "pedido" : `${ids.length} pedidos`}`}{paso === 2 && <small>a {seleccionado?.full_name || "cadete"}</small>}</span><DispatchIcon name={paso === 2 ? "arrow" : paso === 0 ? "order" : "rider"} /></>}</button>}
@@ -185,6 +193,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     <span className="sr-only" role="status">{arrastre ? `${arrastre.cantidad} pedidos. Soltá sobre un cadete disponible o presioná Escape para cancelar.` : ""}</span>
     <dialog ref={dialogo} onCancel={() => setConfirmacion(null)} aria-labelledby={tituloConfirmacion} className="dispatch-dialog">
       <span className="dispatch-dialog-icon"><DispatchIcon name="map" /></span><h3 id={tituloConfirmacion}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "¿Sumar a esta vuelta?" : "¿Asignar con este recorrido?"}</h3><p>{!isFeasibleTrip((confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)) ? `La vuelta tendrá ${(confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)} pedidos; se recomiendan 3–4. Podés confirmarla como excepción.` : cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Se agregan al final del recorrido actual y pueden sumar desvíos." : "La selección cambia la recomendación y puede sumar desvíos."}</p>
+      {antiguosEnConfirmacion.length > 0 && <p className="dispatch-warning">Vas a dejar {antiguosEnConfirmacion.length} {antiguosEnConfirmacion.length === 1 ? "pedido más antiguo" : "pedidos más antiguos"} esperando. Revisá la selección antes de confirmar.</p>}
       <div className="dispatch-dialog-summary"><DispatchIcon name="rider" /><strong>{cadetes.find((c) => c.id === confirmacion?.courierId)?.full_name || "Cadete"}</strong><span>{confirmacion?.ids.length ?? 0} pedidos</span></div>
       <div className="dispatch-dialog-actions"><button type="button" autoFocus onClick={() => setConfirmacion(null)}>Volver</button><button type="button" onClick={() => { const pendiente = confirmacion; setConfirmacion(null); if (pendiente) void asignar(pendiente.courierId, pendiente.ids); }}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Sumar pedidos" : "Asignar igual"} <DispatchIcon name="arrow" /></button></div>
     </dialog>

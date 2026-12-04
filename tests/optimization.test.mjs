@@ -5,12 +5,13 @@ import ts from "typescript";
 import { planningCourierSlots } from "../utils/planning-couriers.ts";
 import { withDelysoftNumbers } from "../utils/order-numbers.ts";
 import { MAX_TRIP_ORDERS, TRIP_COLORS, isFeasibleTrip, tripSizes } from "../utils/trip-groups.ts";
+import { compareOrderAge } from "../utils/order-age.ts";
 
 const source = await readFile(new URL("../app/api/rutas/optimizar/route.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const order = (id, status = "ready") => ({ id, status, order_number: Number(id.replace(/\D/g, "")) || 1, customer_name: "Test", delivery_address: "Test street", delivery_latitude: -34.9, delivery_longitude: -56.16, zone: "Test" });
+const order = (id, status = "ready") => ({ id, status, order_number: Number(id.replace(/\D/g, "")) || 1, customer_name: "Test", delivery_address: "Test street", delivery_latitude: -34.9, delivery_longitude: -56.16, zone: "Test", created_at: new Date(Date.UTC(2026,11,4,12,Number(id.replace(/\D/g,""))||0)).toISOString() });
 
-async function calculate(ids, { busy = false, assigned = false, role = "operations", readyCount = 3, missingPoint = false } = {}) {
+async function calculate(ids, { busy = false, assigned = false, role = "operations", readyCount = 3, missingPoint = false, reverseQueue = false, preferClose = false, skipOldest = false } = {}) {
   const couriers = ["a", "b", "c"].map((id) => ({ id, full_name: `Cadete ${id}`, role: "courier" }));
   const tables = {
     profiles: couriers,
@@ -19,6 +20,9 @@ async function calculate(ids, { busy = false, assigned = false, role = "operatio
     orders: [...Array.from({ length: readyCount }, (_, i) => order(`o${i + 1}`)), order("kitchen", "preparing")],
   };
   if(missingPoint) tables.orders[0].delivery_latitude=null;
+  // The oldest delivery is farther away; a geographic-only engine would drop it.
+  if(preferClose) tables.orders[0].delivery_longitude=-56.4;
+  if(reverseQueue) tables.orders.reverse();
   function query(table) {
     const filters = [];
     const q = {
@@ -39,6 +43,7 @@ async function calculate(ids, { busy = false, assigned = false, role = "operatio
     if (path.endsWith("planning-couriers")) return { planningCourierSlots };
     if (path.endsWith("order-numbers")) return { withDelysoftNumbers };
     if (path.endsWith("trip-groups")) return { MAX_TRIP_ORDERS, TRIP_COLORS, isFeasibleTrip, tripSizes };
+    if (path.endsWith("order-age")) return { compareOrderAge };
     throw new Error(`Unexpected import ${path}`);
   }, moduleExports);
   const savedFetch = globalThis.fetch, savedKey = process.env.OPENROUTESERVICE_API_KEY;
@@ -50,7 +55,9 @@ async function calculate(ids, { busy = false, assigned = false, role = "operatio
       providerRequests.push(body);
       const vehicles=body.vehicles.map(v=>({...v,jobs:[]}));
       const unassigned=[];
-      for(const job of [...body.jobs].sort((a,b)=>b.skills.length-a.skills.length)) {
+      const jobs=[...body.jobs].sort((a,b)=>b.skills.length-a.skills.length||(preferClose?b.location[0]-a.location[0]:0));
+      for(const job of jobs) {
+        if(skipOldest && job.id===1) { unassigned.push({id:job.id}); continue; }
         const vehicle=vehicles.find(v=>v.jobs.length<v.capacity[0]&&(job.skills.length===1||job.skills[1]===v.id));
         if(vehicle)vehicle.jobs.push(job);else unassigned.push({id:job.id});
       }
@@ -114,6 +121,31 @@ test("two ready orders wait; a kitchen order can complete a feasible group",asyn
   const result=await calculate(["a"],{readyCount:2});
   assert.equal(result.status,200);assert.equal(result.data.routes[0].stops.length,0);
   assert.equal(result.data.unassigned.length,2);assert.equal(result.data.recommendations.length,1);
+});
+
+test("a distant oldest order is included before a nearby new order, even with an unsorted queue",async()=>{
+  const result=await calculate(["a","b","c"],{readyCount:13,reverseQueue:true,preferClose:true});
+  assert.equal(result.status,200);
+  const assigned=result.data.routes.flatMap(r=>r.stops.map(o=>o.id));
+  assert.ok(assigned.includes("o1")); assert.ok(!assigned.includes("o13"));
+  assert.deepEqual(result.data.unassigned.map(o=>o.id),["o13"]);
+  assert.equal(result.providerRequests[0].jobs.length,12);
+  const oldestGroup=result.data.routes.find(r=>r.stops.some(o=>o.id==="o1"));
+  assert.equal(oldestGroup.label,"Vuelta 1");
+});
+
+test("a 40-order pool cannot silently choose nearby new deliveries over old ones",async()=>{
+  const result=await calculate(["a"],{readyCount:50,reverseQueue:true,preferClose:true});
+  assert.equal(result.status,200);
+  assert.deepEqual(new Set(result.data.routes.flatMap(r=>r.stops.map(o=>o.id))),new Set(["o1","o2","o3","o4"]));
+  assert.equal(result.data.unassigned.length,46);
+  assert.equal(result.data.unassigned[0].id,"o5");
+});
+
+test("an unreachable priority order causes a clear error instead of a newer substitute",async()=>{
+  const result=await calculate(["a"],{readyCount:5,skipOldest:true});
+  assert.equal(result.status,502);
+  assert.match(result.data.error,/prioritario #1/);
 });
 test("one unlocated ready order waits without blocking the other complete trip",async()=>{
   const result=await calculate(["a"],{readyCount:4,missingPoint:true});

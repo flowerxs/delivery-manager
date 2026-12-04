@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
 import CerrarVuelta from "../components/CerrarVuelta";
+import IniciarTurnoCadete from "../components/IniciarTurnoCadete";
 import { createClient } from "../../utils/supabase/client";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 
@@ -189,7 +190,7 @@ export default function CadetesPage() {
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#B794F4] to-[#E9D9FF] text-sm font-extrabold text-[#3A0F3D] shadow-sm sm:h-12 sm:w-12 sm:rounded-2xl sm:text-sm">{iniciales(cadete.full_name)}</span>
                       <div className="min-w-0">
                         <h3 className="truncate text-xs font-bold text-[#3A0F3D] sm:text-lg">{cadete.full_name || "Cadete sin nombre"}</h3>
-                        <p className="mt-0.5 text-sm leading-tight text-[#765E73] sm:text-sm">{enCamino ? "En reparto" : vueltaAsignada ? "Vuelta asignada" : turno?.is_available ? "En turno · Disponible" : turno ? "Turno abierto · Debe volver a ingresar" : "Sin turno activo"}</p>
+                        <p className="mt-0.5 text-sm leading-tight text-[#765E73] sm:text-sm">{enCamino ? "En reparto" : vueltaAsignada ? "Vuelta asignada" : turno?.is_available ? "En turno · Disponible" : turno ? "Turno abierto · No disponible" : "Sin turno activo"}</p>
                       </div>
                     </div>
                     <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-1 text-xs font-bold sm:gap-2 sm:px-3 sm:py-1.5 sm:text-xs ${vueltaAsignada ? "bg-[#FF8F7A]/20 text-[#3A0F3D]" : turno ? "bg-[#B794F4]/25 text-[#3A0F3D]" : "bg-white text-[#765E73]"}`}>
@@ -232,6 +233,7 @@ export default function CadetesPage() {
                         </p>
                       )}
                       {rutasCadete.length > 0 && <p className="mt-3 text-xs text-[#765E73]">Terminá las vueltas activas antes de cerrar este turno.</p>}
+                      {!turno.is_available && <IniciarTurnoCadete cadeteId={cadete.id} nombre={cadete.full_name || "Cadete"} horarioAbierto={turno.shift_code} onCambio={cargarDatos} />}
                       <button
                         type="button"
                         disabled={ocupado === cadete.id || rutasCadete.length > 0}
@@ -242,7 +244,7 @@ export default function CadetesPage() {
                       </button>
                     </>
                   ) : (
-                    <div className="mt-5 rounded-2xl border border-dashed border-[#D6C6D8] bg-white/75 p-4 text-sm text-[#765E73]">El cadete debe ingresar con su cuenta, elegir su horario y marcarse disponible.</div>
+                    <IniciarTurnoCadete cadeteId={cadete.id} nombre={cadete.full_name || "Cadete"} onCambio={cargarDatos} />
                   )}
                 </article>
               );
