@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
 import ConexionDelysoftDemo from "../components/ConexionDelysoftDemo";
 import VerificarDireccionDelysoft from "../components/VerificarDireccionDelysoft";
@@ -115,6 +115,7 @@ export default function Pedidos() {
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [pedidoActualizando, setPedidoActualizando] = useState<string | null>(null);
+  const cambiandoEstado = useRef(false);
   const [mensajeError, setMensajeError] = useState("");
   const [requiereSesion, setRequiereSesion] = useState(false);
 
@@ -433,29 +434,35 @@ export default function Pedidos() {
     alert("¡Pedido registrado correctamente!");
   };
 
-  const marcarPedidoListo = async (idPedido: string) => {
+  const cambiarEstadoCocina = async (idPedido: string, destino: "ready" | "preparing") => {
+    if (!puedeGestionarPedidos || cambiandoEstado.current) return;
+    cambiandoEstado.current = true;
     setPedidoActualizando(idPedido);
     setMensajeError("");
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("orders")
-      .update({ status: "ready" })
-      .eq("id", idPedido);
-
-    setPedidoActualizando(null);
-
-    if (error) {
-      const detalle =
-        process.env.NODE_ENV === "development" ? ` Detalle: ${error.message}` : "";
-      setMensajeError(`No se pudo actualizar el pedido. Intentá de nuevo.${detalle}`);
-      return;
+    try {
+      const { data, error } = await createClient()
+        .from("orders")
+        .update({ status: destino })
+        .eq("id", idPedido)
+        .is("deleted_at", null)
+        .in("status", destino === "preparing" ? ["ready"] : ["pending", "preparing"])
+        .select("id")
+        .maybeSingle();
+      if (error) throw new Error("No se pudo actualizar el pedido. Intentá de nuevo.");
+      if (!data) {
+        window.dispatchEvent(new Event("operaciones:actualizar"));
+        throw new Error("El pedido cambió en otro dispositivo o ya fue asignado. Revisá su estado.");
+      }
+      setListaPedidos((pedidosActuales) => pedidosActuales.map((pedido) =>
+        pedido.id === idPedido ? { ...pedido, estado: destino === "ready" ? "Listo" : "Preparando" } : pedido,
+      ));
+      window.dispatchEvent(new Event("operaciones:actualizar"));
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : "No se pudo actualizar el pedido. Intentá de nuevo.");
+    } finally {
+      cambiandoEstado.current = false;
+      setPedidoActualizando(null);
     }
-
-    setListaPedidos((pedidosActuales) =>
-      pedidosActuales.map((pedido) =>
-        pedido.id === idPedido ? { ...pedido, estado: "Listo" } : pedido,
-      ),
-    );
   };
 
   return (
@@ -683,11 +690,22 @@ export default function Pedidos() {
                   (pedido.estado === "Pendiente" || pedido.estado === "Preparando") && (
                   <button
                     type="button"
-                    onClick={() => marcarPedidoListo(pedido.id)}
-                    disabled={pedidoActualizando === pedido.id}
+                    onClick={() => void cambiarEstadoCocina(pedido.id, "ready")}
+                    disabled={pedidoActualizando !== null}
                     className="min-h-12 rounded-lg bg-[#FF8F7A] px-2 py-1.5 text-sm font-semibold leading-tight text-[#3A0F3D] hover:opacity-90 sm:px-4 sm:py-2 sm:text-sm"
                   >
                     {pedidoActualizando === pedido.id ? "Actualizando…" : pedido.retira ? "Marcar listo para retirar" : "Marcar listo para salir"}
+                  </button>
+                )}
+                {puedeGestionarPedidos && !pedido.eliminado && pedido.estado === "Listo" && (
+                  <button
+                    type="button"
+                    onClick={() => void cambiarEstadoCocina(pedido.id, "preparing")}
+                    disabled={pedidoActualizando !== null}
+                    aria-label={`Volver a cocina el pedido ${pedido.numero}`}
+                    className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold text-[#3A0F3D] disabled:opacity-50"
+                  >
+                    {pedidoActualizando === pedido.id ? "Actualizando…" : "↶ Volver a cocina"}
                   </button>
                 )}
                 {puedeGestionarPedidos && <GestionarPedido id={pedido.id} numero={pedido.numero} retira={pedido.retira} eliminado={pedido.eliminado} bloqueado={["Asignado", "En camino", "Entregado"].includes(pedido.estado)} />}
