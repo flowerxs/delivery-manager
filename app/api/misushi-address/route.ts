@@ -1,7 +1,9 @@
 import { callMisushiTool } from "../../../utils/misushi-mcp";
 import { createClient } from "../../../utils/supabase/server";
 import { SUPABASE_JWKS } from "../../../utils/supabase/jwks";
-import { delysoftAddressParts } from "../../../utils/delysoft-address";
+import { delysoftAddressParts, locateDelysoftAddress } from "../../../utils/delysoft-address";
+
+export const maxDuration = 60;
 
 const LOCAL = "MISUSHI_MVD";
 
@@ -46,11 +48,26 @@ export async function POST(request: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid body");
   } catch {
     return Response.json({ error: "La solicitud no es válida." }, { status: 400 });
   }
 
   try {
+    if (body.action === "resolve") {
+      const query = typeof body.query === "string" ? body.query.trim() : "";
+      if (query.length < 3 || query.length > 180) return Response.json({ error: "Escribí calle y número de puerta." }, { status: 400 });
+      const budget = AbortSignal.timeout(45000);
+      const search: { current: SearchResult | null } = { current: null };
+      const point = await locateDelysoftAddress(query, async (name, args) => {
+        const result = await callMisushiTool(name, args, budget);
+        if (name === "buscar_direccion_envios") search.current = result as SearchResult;
+        return result;
+      });
+      if (point) return Response.json({ resolved: true, address: query, ...point, quoteable: true }, { headers: { "Cache-Control": "no-store" } });
+      const result = search.current ?? await callMisushiTool<SearchResult>("buscar_direccion_envios", { local: LOCAL, direccion: delysoftAddressParts(query)?.query ?? query }, budget);
+      return Response.json({ resolved: false, sessionId: result.sesion_id, searchId: result.busqueda_id, suggestions: result.sugerencias ?? [] }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (body.action === "search") {
       const query = typeof body.query === "string" ? body.query.trim() : "";
       if (query.length < 3 || query.length > 180) {

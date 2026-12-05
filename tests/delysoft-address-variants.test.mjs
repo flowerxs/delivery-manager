@@ -31,7 +31,7 @@ test("Misushi aliases never replace part of a different street or split names co
     assert.equal(delysoftAddressParts(`${name} 1234 /102`)?.query, `${name} 1234, Montevideo`);
   }
   assert.equal(await locateDelysoftAddress("Propios 1234 bis", service(["Bulevar José Batlle y Ordóñez 1234"]).call), null);
-  assert.equal(await locateDelysoftAddress("Propios 1234", service(["Bulevar José Batlle y Ordóñez 1234", "José Batlle y Ordóñez 1234"]).call), null);
+  assert.ok(await locateDelysoftAddress("Propios 1234", service(["Bulevar José Batlle y Ordóñez 1234", "José Batlle y Ordóñez 1234"]).call));
   assert.equal(await locateDelysoftAddress("Propios", service(["Bulevar José Batlle y Ordóñez 1234"]).call), null);
 });
 function service(labels, details = point) {
@@ -65,11 +65,11 @@ test("ordinary and BIS doors cannot replace each other, including in place detai
   assert.equal(await locateDelysoftAddress("Gabriel Pereira 3121 bis apt102",mock.call),null);
 });
 
-test("shortened street names resolve only to a unique full name at the exact door",async()=>{
+test("shortened street names prefer a precise covered full name at the exact door",async()=>{
   for(const [ticket,label] of [["Paullier 1234/102","Doctor Juan Paullier 1234"],["Benito Blanco 1177 apt102","Juan Benito Blanco 1177"],["Gutiérrez Ruiz 1277 /901","Héctor Gutiérrez Ruiz 1277"]]){
     assert.ok(await locateDelysoftAddress(ticket,service([label]).call),ticket);
   }
-  assert.equal(await locateDelysoftAddress("Paullier 1234",service(["Doctor Juan Paullier 1234","Otra Paullier 1234"]).call),null);
+  assert.ok(await locateDelysoftAddress("Paullier 1234",service(["Doctor Juan Paullier 1234","Otra Paullier 1234"]).call));
   assert.equal(await locateDelysoftAddress("Octubre 1234",service(["8 de Octubre 1234"]).call),null);
   assert.equal(await locateDelysoftAddress("Paullier 1234",service(["Doctor Juan Paullier 1235"]).call),null);
 });
@@ -104,7 +104,7 @@ test("street abbreviations and a unique small typing correction match the same d
     assert.ok(await locateDelysoftAddress(ticket,service([label]).call),`${ticket} → ${label}`);
   }
 });
-test("close street names or initials still require one unique matching place and an exact door",async()=>{
+test("close street names or initials use provider rank but never another door or numeric street",async()=>{
   for(const labels of [
     ["Gabriel Pereira 3121","Gabriel Perayra 3121"],
     ["Juan Benito Blanco 1177","José Benito Blanco 1177"],
@@ -112,7 +112,10 @@ test("close street names or initials still require one unique matching place and
     ["19 de Julio 1000"],
   ]){
     const ticket=labels[0].startsWith("Juan")?"J. Benito Blanco 1177":labels[0].startsWith("19")?"18 de Julio 1000":"Gabriel Pereyra 3121";
-    const mock=service(labels);assert.equal(await locateDelysoftAddress(ticket,mock.call),null);assert.equal(mock.calls.length,1);
+    const mock=service(labels);
+    const result=await locateDelysoftAddress(ticket,mock.call);
+    if (labels.length > 1) { assert.ok(result); assert.equal(mock.calls.length,2); assert.equal(mock.calls[1].args.lugar_id,"p0"); }
+    else { assert.equal(result,null);assert.equal(mock.calls.length,1); }
   }
 });
 

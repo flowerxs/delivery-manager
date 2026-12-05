@@ -92,7 +92,7 @@ function sameStreet(a: string, b: string) {
   return anchors > 0;
 }
 
-/** Choose one unambiguous street variant and the exact door, including BIS. Keep the original ticket intact. */
+/** Prefer the closest street match, then provider order, requiring exact door and valid coverage. */
 export async function locateDelysoftAddress(address: string, call: Call) {
   const expected = delysoftAddressParts(address);
   if (!expected) return null;
@@ -105,21 +105,24 @@ export async function locateDelysoftAddress(address: string, call: Call) {
     const candidate = delysoftAddressParts(item.label);
     return candidate?.number === expected.number;
   });
-  const exact = candidates.filter((item) => delysoftAddressParts(item.label)?.street === expected.street);
-  const matching = exact.length ? exact : candidates.filter((item) => sameStreet(expected.street, delysoftAddressParts(item.label)!.street));
-  if (matching.length !== 1) return null;
-  const selected = delysoftAddressParts(matching[0].label)!;
-  const result = await call("cotizar_direccion_envios", { local: "MISUSHI_MVD", sesion_id: search.sesion_id, busqueda_id: search.busqueda_id, lugar_id: matching[0].placeId }) as Quote;
-  const point = result?.direccion;
-  // Details must not silently turn a BIS door into its neighbouring ordinary door.
-  if (point?.label) {
-    const confirmed = delysoftAddressParts(point.label);
-    if (!confirmed || confirmed.number !== expected.number || !sameStreet(confirmed.street, selected.street)) return null;
+  const matching = candidates.filter((item) => sameStreet(expected.street, delysoftAddressParts(item.label)!.street))
+    .sort((a, b) => Number(delysoftAddressParts(b.label)?.street === expected.street) - Number(delysoftAddressParts(a.label)?.street === expected.street));
+  // Bounded work: autocomplete rank breaks ties, but coverage is checked before selecting.
+  for (const candidate of matching.slice(0, 5)) {
+    const selected = delysoftAddressParts(candidate.label)!;
+    const result = await call("cotizar_direccion_envios", { local: "MISUSHI_MVD", sesion_id: search.sesion_id, busqueda_id: search.busqueda_id, lugar_id: candidate.placeId }) as Quote;
+    const point = result?.direccion;
+    // Details must not silently turn a BIS door into its neighbouring ordinary door.
+    if (point?.label) {
+      const confirmed = delysoftAddressParts(point.label);
+      if (!confirmed || confirmed.number !== expected.number || !sameStreet(confirmed.street, selected.street)) continue;
+    }
+    if (!point || point.approximate !== false || point.quoteable !== true || !point.zone
+      || typeof point.latitude !== "number" || !(point.latitude >= -35.1 && point.latitude <= -34.5)
+      || typeof point.longitude !== "number" || !(point.longitude >= -56.6 && point.longitude <= -55.7)
+      || typeof point.zone.id !== "string" || typeof point.zone.name !== "string"
+      || !Number.isFinite(point.zone.fee) || point.zone.fee < 0 || point.zone.fee > 10000) continue;
+    return { latitude: point.latitude, longitude: point.longitude, zone: point.zone };
   }
-  if (!point || point.approximate !== false || point.quoteable !== true || !point.zone
-    || typeof point.latitude !== "number" || !(point.latitude >= -35.1 && point.latitude <= -34.5)
-    || typeof point.longitude !== "number" || !(point.longitude >= -56.6 && point.longitude <= -55.7)
-    || typeof point.zone.id !== "string" || typeof point.zone.name !== "string"
-    || !Number.isFinite(point.zone.fee) || point.zone.fee < 0 || point.zone.fee > 10000) return null;
-  return { latitude: point.latitude, longitude: point.longitude, zone: point.zone };
+  return null;
 }

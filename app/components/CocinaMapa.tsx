@@ -1,0 +1,99 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { attachOrderDrag, type DragPhase } from "../../utils/map-order-drag";
+import { markKitchenOrderReady } from "../../utils/kitchen-order";
+import { createClient } from "../../utils/supabase/client";
+
+export type PedidoCocinaMapa = {
+  id: string; order_number: number; customer_name: string; delivery_address: string;
+  delivery_latitude: number | null; delivery_longitude: number | null;
+};
+export type SugerenciaCocinaMapa = { order: PedidoCocinaMapa; recommendedCourierName: string | null; additionalSeconds: number };
+
+function ArrastrarPedido({ pedido, disabled, onDrag, onReady }: {
+  pedido: PedidoCocinaMapa; disabled: boolean;
+  onDrag: (id: string, phase: DragPhase, x: number, y: number) => void; onReady: (id: string) => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const callback = useRef(onDrag);
+  useEffect(() => { callback.current = onDrag; }, [onDrag]);
+  useEffect(() => {
+    if (!button.current || disabled) return;
+    return attachOrderDrag(button.current, (phase, x, y) => callback.current(pedido.id, phase, x, y));
+  }, [pedido.id, disabled]);
+  return <button ref={button} type="button" disabled={disabled} onClick={() => onReady(pedido.id)}
+    aria-label={`Marcar listo el pedido ${pedido.order_number}. También podés arrastrarlo al mapa.`}
+    className="kitchen-ready-button">⠿ <span>Listo <span aria-hidden="true">↗</span></span></button>;
+}
+
+export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calculando, errorCalculo, onCalcular, onVer, onListo }: {
+  pedidos: PedidoCocinaMapa[]; sugerencias: SugerenciaCocinaMapa[]; desactualizado?: boolean;
+  calculando: boolean; errorCalculo: string; onCalcular: () => void;
+  onVer: (pedido: PedidoCocinaMapa) => void; onListo: () => Promise<unknown>;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [guardando, setGuardando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState("");
+  const [arrastre, setArrastre] = useState<{ id: string; x: number; y: number; sobreMapa: boolean } | null>(null);
+  const enviando = useRef(false);
+  const origen = useRef<string | null>(null);
+  const recomendadas = new Map((desactualizado ? [] : sugerencias).map((s) => [s.order.id, s]));
+  const ordenados = [...pedidos].sort((a, b) => Number(recomendadas.has(b.id)) - Number(recomendadas.has(a.id)));
+  async function listo(id: string) {
+    if (enviando.current || !pedidos.some((p) => p.id === id)) return;
+    enviando.current = true; setGuardando(id); setAviso("");
+    let guardado = false;
+    try {
+      await markKitchenOrderReady(createClient(), id);
+      guardado = true;
+      window.dispatchEvent(new Event("operaciones:actualizar"));
+      const actualizado = await onListo();
+      setAviso(actualizado === false ? "Pedido listo. Tocá Actualizar para verlo en el mapa." : "Pedido listo para salir.");
+    } catch (error) {
+      setAviso(guardado ? "Pedido listo. Tocá Actualizar para verlo en el mapa." : error instanceof Error ? error.message : "No se pudo marcar listo.");
+    } finally { enviando.current = false; setGuardando(null); }
+  }
+  function mover(id: string, phase: DragPhase, x: number, y: number) {
+    if (phase === "cancelar") { origen.current = null; setArrastre(null); return; }
+    if (enviando.current) return;
+    if (phase === "inicio") origen.current = id;
+    if (origen.current !== id) return;
+    const sobreMapa = Boolean(document.elementFromPoint(x, y)?.closest("[data-kitchen-map-drop]"));
+    if (phase === "soltar") {
+      origen.current = null; setArrastre(null);
+      if (sobreMapa) void listo(id);
+    } else setArrastre({ id, x, y, sobreMapa });
+  }
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-kitchen-drag", Boolean(arrastre?.sobreMapa));
+    return () => document.documentElement.removeAttribute("data-kitchen-drag");
+  }, [arrastre?.sobreMapa]);
+
+  return <section className="kitchen-panel" aria-label="Recomendación y pedidos en cocina" aria-busy={Boolean(guardando)}>
+    <button type="button" className="kitchen-panel-toggle" aria-expanded={abierto} aria-controls="cocina-para-mapa" onClick={() => setAbierto(!abierto)}>
+      <span><strong>RECOMENDACIÓN</strong><small>{pedidos.length} en cocina {recomendadas.size > 0 ? `· ${recomendadas.size} para sumar` : ""}</small></span><span aria-hidden="true">{abierto ? "−" : "+"}</span>
+    </button>
+    {abierto && <div id="cocina-para-mapa" className="kitchen-panel-content">
+      <div className="kitchen-panel-help"><p>Arrastrá «Listo» al mapa o tocá el botón.</p><button type="button" disabled={calculando || Boolean(guardando)} onClick={onCalcular}>{calculando ? "Buscando…" : "Recomendar"}</button></div>
+      {errorCalculo && <p role="alert" className="kitchen-message">{errorCalculo}</p>}
+      {desactualizado && <p className="kitchen-message">Hay cambios. Tocá Recomendar para comparar las vueltas.</p>}
+      {!pedidos.length && <p className="kitchen-message">No hay pedidos en cocina.</p>}
+      <ul className="kitchen-order-strip">{ordenados.map((p) => {
+        const sugerencia = recomendadas.get(p.id);
+        const ubicado = Number.isFinite(p.delivery_latitude) && Number.isFinite(p.delivery_longitude);
+        return <li key={p.id} className={`kitchen-order-card ${sugerencia ? "is-recommended" : ""}`}>
+          <button type="button" className="kitchen-order-info" disabled={!ubicado || Boolean(guardando)} onClick={() => onVer(p)} aria-label={`Ver pedido ${p.order_number} en el mapa`}>
+            <strong>#{String(p.order_number).padStart(3, "0")} <span>{p.customer_name}</span></strong><small title={p.delivery_address}>{p.delivery_address}</small>
+            {sugerencia && <span className="kitchen-recommendation">{sugerencia.recommendedCourierName ?? "Conviene sumar"} · +{Math.round(sugerencia.additionalSeconds / 60)} min</span>}
+          </button>
+          {ubicado ? <ArrastrarPedido pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)} /> : <Link className="kitchen-locate" href="/pedidos">Ubicar dirección ↗</Link>}
+          {guardando === p.id && <span role="status" className="kitchen-message">Marcando listo…</span>}
+        </li>;
+      })}</ul>
+    </div>}
+    {aviso && <p role="status" className="kitchen-message">{aviso}</p>}
+    {arrastre && <div className="kitchen-drag-preview" aria-hidden="true" style={{ left: Math.max(8, Math.min(arrastre.x + 14, window.innerWidth - 210)), top: Math.max(8, Math.min(arrastre.y + 14, window.innerHeight - 70)) }}>{arrastre.sobreMapa ? "Soltá para marcar listo" : "Llevá el pedido al mapa"}</div>}
+  </section>;
+}

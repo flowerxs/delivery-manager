@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
 import DispatchIcon from "./DispatchIcon";
@@ -15,12 +15,13 @@ export type PropuestaMapa = { courierId: string | null; stops: { id: string; del
 const SIN_PROPUESTAS: PropuestaMapa[] = [];
 type Confirmacion = { courierId: string; ids: string[] };
 
-export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false }: {
+export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina }: {
   pedidos: Pedido[]; cadetes: Cadete[]; propuestas?: PropuestaMapa[]; onAsignado: () => Promise<unknown>;
   pedidoEnfocado?: Pedido | null; enfoqueVersion?: number; onCerrarEnfoque?: () => void;
   onCalcular?: () => void; calculando?: boolean; planCalculado?: boolean; errorCalculo?: string;
   sinUbicacion?: number;
   planDesactualizado?: boolean;
+  panelCocina?: ReactNode;
 }) {
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [cadeteId, setCadeteId] = useState("");
@@ -161,7 +162,8 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
           {visibles.map((p) => <button key={p.id} type="button" disabled={ocupado} aria-pressed={ids.includes(p.id)} onClick={() => alternar(p.id)} className={`dispatch-order-option ${ids.includes(p.id) ? "is-selected" : ""}`}><strong style={{ borderLeft: `5px solid ${gruposPorPedido.get(p.id)?.color ?? "#667085"}`, paddingLeft: 7 }}>#{String(p.order_number).padStart(3, "0")}</strong><span><b>{p.customer_name}</b><small>{gruposPorPedido.get(p.id)?.label ?? (planCalculado ? "En espera" : "Sin grupo")} · {p.delivery_address}</small>{(!Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)) && <small>Sin punto en mapa</small>}</span><DispatchIcon name={ids.includes(p.id) ? "check" : "order"} /></button>)}
         </div>
         {pedidoEnfocado && <div className="dispatch-focused-order" role="status"><span><strong>Pedido #{pedidoEnfocado.order_number}</strong> · {pedidosPorId.has(pedidoEnfocado.id) ? "Listo para salir" : "En cocina · solo consulta"}</span><button type="button" onClick={onCerrarEnfoque} aria-label="Dejar de destacar el pedido"><DispatchIcon name="close" /></button></div>}
-        <div className="dispatch-map-frame">
+        {panelCocina}
+        <div className="dispatch-map-frame" data-kitchen-map-drop>
           <MapaInteractivo puntos={puntos} altura="h-[340px] sm:h-[410px] md:h-[500px]" ajustarAPuntos centrarEnId={pedidoEnfocado?.id} enfoqueVersion={enfoqueVersion} onPuntoClick={alternar} onPedidoArrastre={arrastrar} etiqueta="Mapa de pedidos listos: tocá para seleccionar o arrastrá hacia un cadete" />
           <div className="dispatch-map-hint" aria-hidden="true"><span className={`dispatch-status-dot ${ids.length ? "is-selected" : ""}`} />{arrastre ? "Soltá sobre un cadete" : ids.length ? `${ids.length} ${ids.length === 1 ? "seleccionado" : "seleccionados"} · podés sumar más` : pedidos.length ? "Elegí uno o varios pedidos" : "Los pedidos aparecen al estar listos"}</div>
         </div>

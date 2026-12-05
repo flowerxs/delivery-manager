@@ -254,13 +254,25 @@ export default function Pedidos() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({ action: "search", query: direccion.trim() }),
+          body: JSON.stringify({ action: "resolve", query: direccion.trim() }),
           signal: controller.signal,
         });
-        const result = (await response.json()) as BusquedaDirecciones & { error?: string };
+        const result = (await response.json()) as BusquedaDirecciones & {
+          error?: string; resolved?: boolean; latitude?: number; longitude?: number;
+          zone?: { id: string; name: string; fee: number };
+        };
         if (!response.ok) throw new Error(result.error || "No se pudo buscar la dirección.");
+        if (controller.signal.aborted) return;
+        if (result.resolved && result.zone && Number.isFinite(result.latitude) && Number.isFinite(result.longitude)) {
+          setCoordenadasEntrega({ latitude: result.latitude!, longitude: result.longitude! });
+          setZona(result.zone.name); setZonaId(result.zone.id); setCostoEnvio(result.zone.fee);
+          setDireccionVerificada(true); setSugerenciasDireccion([]); setBusquedaDirecciones(null);
+          setMensajeDireccion(`Dirección ubicada · Zona ${result.zone.name} · $U ${result.zone.fee}`);
+          return;
+        }
         setBusquedaDirecciones(result);
         setSugerenciasDireccion(result.suggestions);
+        setMensajeDireccion("No se pudo elegir una ubicación con puerta y zona válidas. Revisá las opciones.");
       } catch (error) {
         if (controller.signal.aborted) return;
         setSugerenciasDireccion([]);

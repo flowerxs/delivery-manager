@@ -19,15 +19,23 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
         try {
           const { data: { session } } = await createClient().auth.getSession();
           if (!session) throw new Error("Volvé a iniciar sesión.");
-          const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "search", query: query.trim() }), signal: controller.signal });
+          setSearch(null); setError("");
+          const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "resolve", query: query.trim() }), signal: controller.signal });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "No se pudo buscar la dirección.");
+          if (controller.signal.aborted) return;
+          if (result.resolved) {
+            const { data: saved, error: saveError } = await createClient().rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
+            if (saveError || saved === false) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
+            if (!controller.signal.aborted) { setOpen(false); window.dispatchEvent(new Event("operaciones:actualizar")); }
+            return;
+          }
           if (!controller.signal.aborted) { setSearch(result); setError(result.suggestions?.length ? "" : "Probá con la calle y el número de puerta."); }
         } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "No se pudo buscar."); }
       })();
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, query]);
+  }, [open, query, id, address]);
   async function select(item: Suggestion) {
     if (!search || busy) return;
     setBusy(true); setError("");
@@ -39,15 +47,15 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo verificar la dirección.");
       if (!result.quoteable || !result.zone) throw new Error("Elegí una dirección dentro de la cobertura de Misushi.");
-      const { error: saveError } = await db.rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
-      if (saveError) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
+      const { data: saved, error: saveError } = await db.rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
+      if (saveError || saved === false) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
       setOpen(false);
       window.dispatchEvent(new Event("operaciones:actualizar"));
     } catch (failure) { setError(failure instanceof Error ? failure.message : "No se pudo guardar."); }
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
+    <button type="button" onClick={() => { setSearch(null); setError(""); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
     {open && <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby={`locate-${id}`} className="max-h-[85svh] w-full max-w-lg overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
       <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
       <p className="my-3 break-words text-sm">Ticket: {address}</p>

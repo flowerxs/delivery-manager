@@ -119,7 +119,7 @@ test("recognizes official street titles and Francisco abbreviation without fuzzy
     assert.equal(calls.length,2);
   }
 });
-test("rejects another door, another street, duplicate normalized candidates and unavailable tariffs", async () => {
+test("rejects another door and street; checks coverage for multiple precise candidates", async () => {
   let suggestions = [{ placeId: "wrong-door", label: "Gral. Urquiza 3032" }];
   let quoted = 0;
   const point = { latitude: -34.91, longitude: -56.16, approximate: false, quoteable: false, zone: null };
@@ -132,8 +132,8 @@ test("rejects another door, another street, duplicate normalized candidates and 
   assert.equal(await locateDelysoftAddress("Urquiza 3031",call),null);
   suggestions = [{ placeId: "a", label: "General Urquiza 3031" },{ placeId: "b", label: "Urquiza 3031" }];
   assert.equal(await locateDelysoftAddress("Urquiza 3031",call),null);
-  assert.equal(quoted,0);
+  assert.equal(quoted,2);
   suggestions = [{ placeId: "a", label: "General Urquiza 3031" }];
   assert.equal(await locateDelysoftAddress("Urquiza 3031",call),null);
-  assert.equal(quoted,1);
+  assert.equal(quoted,3);
 });
