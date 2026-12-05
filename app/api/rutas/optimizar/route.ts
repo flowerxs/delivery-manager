@@ -202,7 +202,9 @@ async function proponerVueltas(
     const oldestB = [...b.orders].sort(porAntiguedad)[0];
     return oldestA && oldestB ? porAntiguedad(oldestA, oldestB) : oldestA ? -1 : oldestB ? 1 : 0;
   });
-  const routes = await Promise.all(assignments.map(async (assignment, index) => ({
+  const nonempty = assignments.filter((assignment) => assignment.orders.length > 0);
+  const visibleAssignments = nonempty.length ? nonempty : assignments.slice(0, 1);
+  const routes = await Promise.all(visibleAssignments.map(async (assignment, index) => ({
     courierId: assignment.courierId,
     courierName: assignment.courierId ? courierNames.get(assignment.courierId) ?? "Cadete" : "Sin asignar",
     stops: assignment.orders,

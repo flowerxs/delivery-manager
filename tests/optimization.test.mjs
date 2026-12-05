@@ -116,7 +116,8 @@ test("a large queue yields a proposed batch and leaves the rest waiting", async 
   const result = await calculate([], { readyCount: 26 });
   assert.equal(result.status, 200);
   assert.equal(result.data.routes[0].stops.length, 4);
-  assert.equal(result.data.unassigned.length, 22);
+  assert.equal(result.data.routes.length, 3);
+  assert.equal(result.data.unassigned.length, 14);
 });
 
 test("pickup and deleted orders never enter routes, waiting stops or kitchen recommendations",async()=>{
@@ -146,10 +147,24 @@ test("a distant oldest order is included before a nearby new order, even with an
 test("a 40-order pool cannot silently choose nearby new deliveries over old ones",async()=>{
   const result=await calculate(["a"],{readyCount:50,reverseQueue:true,preferClose:true});
   assert.equal(result.status,200);
-  assert.deepEqual(new Set(result.data.routes.flatMap(r=>r.stops.map(o=>o.id))),new Set(["o1","o2","o3","o4"]));
-  assert.equal(result.data.unassigned.length,46);
-  assert.equal(result.data.unassigned[0].id,"o5");
+  assert.deepEqual(new Set(result.data.routes.flatMap(r=>r.stops.map(o=>o.id))),new Set(Array.from({length:12},(_,i)=>`o${i+1}`)));
+  assert.equal(result.data.unassigned.length,38);
+  assert.equal(result.data.unassigned[0].id,"o13");
 });
+
+for (const ids of [[], ["a"], ["a", "b"]]) {
+  test(`ten ready orders form three colored groups with ${ids.length} available couriers`, async () => {
+    const result=await calculate(ids,{readyCount:10});
+    assert.equal(result.status,200);
+    assert.deepEqual(result.data.routes.map(r=>r.stops.length),[4,3,3]);
+    assert.equal(result.data.unassigned.length,0);
+    assert.equal(new Set(result.data.routes.map(r=>r.color)).size,3);
+    assert.equal(result.data.routes.filter(r=>r.courierId===null).length,3-ids.length);
+    assert.deepEqual(new Set(result.data.routes.map(r=>r.courierId).filter(Boolean)),new Set(ids));
+    assert.equal(result.data.routes.flatMap(r=>r.stops).length,10);
+    assert.equal(result.providerRequests[0].vehicles.length,3);
+  });
+}
 
 test("an unreachable priority order causes a clear error instead of a newer substitute",async()=>{
   const result=await calculate(["a"],{readyCount:5,skipOldest:true});
