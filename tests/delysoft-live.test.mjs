@@ -20,6 +20,12 @@ test("matches the confirmed PYA dispatch marker and spelling variants", () => {
 test("the operating date follows Montevideo at midnight", () => {
   assert.equal(montevideoDate(new Date("2026-12-05T02:30:00Z")), "2026-12-04");
 });
+
+test("Menteo deliveries with a valid address are retained regardless of web channel",async()=>{
+  const p=page();p.pedidos[0].origen="Menteo";p.pedidos[0].canal="web";p.pedidos[0].direccion_entrega="Calle Prueba 123 /201/7";
+  const result=await readDelysoftLive(async()=>p,"2026-12-04");
+  assert.equal(result.orders.length,1);assert.equal(result.orders[0].address,"Calle Prueba 123 /201/7");assert.equal(isPedidosYa(result.orders[0].address),false);assert.equal(isNonDelivery(result.orders[0].address),false);
+});
 test("tables and local pickups cannot become courier stops; contact is not a discriminator", () => {
   for (const address of ["", "Sin dirección", "RETIRA EN EL LOCAL", "Retiro", "MESA 3", "[Entrega] – RETIRA EN EL LOCAL –"]) assert.equal(isNonDelivery(address),true);
   for (const address of ["Calle Prueba 123", "Calle Retiro 123", "Pasaje Mesas 40"]) assert.equal(isNonDelivery(address),false);

@@ -3,6 +3,8 @@ import { SUPABASE_JWKS } from "../../../../utils/supabase/jwks";
 import { callMisushiTool } from "../../../../utils/misushi-mcp";
 import { readDelysoftLive } from "../../../../utils/delysoft-live";
 import { locateDelysoftAddress } from "../../../../utils/delysoft-address";
+import { createHash } from "node:crypto";
+import { missingDeliveryAddresses } from "../../../../utils/delysoft-source-issues";
 
 export const maxDuration = 60;
 
@@ -21,14 +23,22 @@ export async function POST(request: Request) {
   if (!["admin", "operations"].includes(profile?.role ?? "")) return Response.json({ error: "Solo el personal del local puede recibir pedidos de Delysoft." }, { status: 403 });
 
   const headers = { "Cache-Control": "no-store" };
+  const fullRead = request.headers.get("X-Delysoft-Full-Read") === "1";
   const { data: state, error: stateError } = await db.from("delysoft_sync_state").select("*").eq("local", "MISUSHI_MVD").maybeSingle();
   if (stateError && !["42P01", "PGRST205"].includes(stateError.code)) return Response.json({ error: "No se pudo comprobar la conexión de Delysoft en Supabase." }, { status: 503, headers });
   if (stateError || !state) return Response.json({ enabled: false, message: "Delysoft preparado · falta aplicar la conexión en Supabase." }, { headers });
   if (!state.enabled) return Response.json({ enabled: false, message: "Delysoft preparado · pendiente de activación." }, { headers });
   if (!state.delivery_only) return Response.json({ paused: true, error: "Recepción pausada: falta aplicar el filtro de mesas y retiros en Supabase." }, { status: 503, headers });
+  // Detect committed order changes even if another device received/geocoded them first.
+  // The response carries only a hash, never an extra copy of customer data.
+  async function dataVersion() {
+    const { data, error } = await db.from("orders").select("*").order("id", { ascending: true });
+    if (error) { console.warn("[delysoft-sync] data revision unavailable", { code: error.code }); return undefined; }
+    return createHash("sha256").update(JSON.stringify(data ?? [])).digest("hex");
+  }
   // A second tablet must not hammer the reader after the first one has just synced.
-  if (state.last_run_at && Date.now() - Date.parse(state.last_run_at) < 20000) {
-    return Response.json({ enabled: true, unchanged: true, capturedAt: state.captured_at }, { headers });
+  if (!fullRead && state.last_run_at && Date.now() - Date.parse(state.last_run_at) < 10000) {
+    return Response.json({ enabled: true, unchanged: true, idle: false, version: state.version, dataVersion: await dataVersion(), capturedAt: state.captured_at }, { headers });
   }
   try {
     const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
@@ -37,11 +47,17 @@ export async function POST(request: Request) {
       throw new Error("closure");
     }
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
-    const snapshot = await readDelysoftLive(callWithinBudget, undefined, state.version ?? undefined);
+    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined);
     const age = Date.now() - Date.parse(snapshot.capturedAt);
-    if (age > 15 * 60000) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
+    const unchanged = snapshot.version === state.version;
+    const missingAddresses = missingDeliveryAddresses(snapshot.orders);
+    const addressIssues = fullRead || !unchanged ? {
+      missingAddressCount: missingAddresses.length,
+      missingAddressNumbers: missingAddresses.slice(0, 10).map(order => order.number),
+    } : {};
+    if (age > 15 * 60000 && !unchanged) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
     if (age < -5 * 60000) return Response.json({ error: "La fecha de lectura de PC1 no es válida. Revisá el reloj del equipo y el lector." }, { status: 503, headers });
-    const { data: result, error } = await db.rpc("import_delysoft_orders", {
+    const { data: result, error } = unchanged ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
       // The existing orders table requires a non-null phone. Missing contact stays empty,
       // not a made-up number; this also works with the SQL already installed by the store.
       p_orders: snapshot.orders.map((order) => ({ ...order, phone: order.phone ?? "" })), p_version: snapshot.version, p_captured_at: snapshot.capturedAt,
@@ -62,6 +78,7 @@ export async function POST(request: Request) {
       const { error: rotationError } = await db.rpc("mark_delysoft_location_attempts", { p_source_ids: unlocated.map((item) => item.source_id) });
       if (rotationError) console.warn("[delysoft-sync] location queue was not rotated", { code: rotationError.code });
     }
+    let located = 0;
     await Promise.all((unlocated ?? []).map(async (entry) => {
       const order = entry.orders as unknown as { id: string; delivery_address: string };
       try {
@@ -72,6 +89,7 @@ export async function POST(request: Request) {
             p_latitude: point.latitude, p_longitude: point.longitude, p_zone_id: point.zone.id, p_zone_name: point.zone.name, p_fee: point.zone.fee,
           });
           if (locationError) console.warn("[delysoft-sync] location was not saved", { code: locationError.code });
+          else located++;
         }
       } catch { /* Staff can select the address manually. Retry on a later source consultation. */ }
     }));
@@ -80,7 +98,7 @@ export async function POST(request: Request) {
       const order = item.orders as unknown as { delysoft_order_number: number } | null;
       return order ? [order.delysoft_order_number] : [];
     });
-    return Response.json({ enabled: true, capturedAt: snapshot.capturedAt, ...result, needsReview: needsReview ?? 0, reviewNumbers }, { headers });
+    return Response.json({ enabled: true, version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, located, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues }, { headers });
   } catch (error) {
     console.error("[delysoft-sync] failed", error instanceof Error ? error.message : "unknown");
     if (error instanceof Error && ["DelysoftSnapshotChangedError", "DelysoftReadingUnavailableError"].includes(error.name)) {

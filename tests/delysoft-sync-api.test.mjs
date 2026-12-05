@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
+import { createHash } from "node:crypto";
+import { missingDeliveryAddresses } from "../utils/delysoft-source-issues.ts";
 
 const code = ts.transpileModule(await readFile(new URL("../app/api/delysoft/sync/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, rpcError = false } = {}) {
+async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false } = {}) {
   const calls = [], rpcCalls = [], clientTokens = [];
   const capturedAt = new Date(Date.now() - (stale ? 3600000 : 1000)).toISOString();
   const state = { enabled, delivery_only: deliveryOnly, version: "a".repeat(64), captured_at: capturedAt, last_run_at: recent ? new Date().toISOString() : null };
@@ -20,14 +22,16 @@ async function invoke({ role = "operations", auth = true, enabled = true, delive
   };
   const exports = {};
   new Function("require", "exports", code)((path) => {
+    if (path === "node:crypto") return { createHash };
+    if (path.endsWith("delysoft-source-issues")) return { missingDeliveryAddresses };
     if (path.endsWith("supabase/server")) return { createClient: async (token) => { clientTokens.push(token); return db; } };
     if (path.endsWith("supabase/jwks")) return { SUPABASE_JWKS: {} };
     if (path.endsWith("misushi-mcp")) return { callMisushiTool: () => {} };
-    if (path.endsWith("delysoft-live")) return { readDelysoftLive: async (...args) => { calls.push(args); return { capturedAt, version: "b".repeat(64), orders: [{ id: "123", address: "Server source", phone: null }, { id: "124", address: "Other source", phone: "090000000" }] }; } };
+    if (path.endsWith("delysoft-live")) return { readDelysoftLive: async (...args) => { calls.push(args); return { capturedAt, version: (unchanged ? "a" : "b").repeat(64), orders: unchanged ? [] : [{ id: "123", address: "Server source", phone: null }, { id: "124", address: "Other source", phone: "090000000" }] }; } };
     if (path.endsWith("delysoft-address")) return { locateDelysoftAddress: async () => null };
     throw new Error(path);
   }, exports);
-  const response = await exports.POST(new Request("http://localhost/api/delysoft/sync", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" }, body: JSON.stringify({ orders: [{ id: "client-forged" }], local: "other", modo: "demo" }) }));
+  const response = await exports.POST(new Request("http://localhost/api/delysoft/sync", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-token", ...(fullRead ? { "X-Delysoft-Full-Read": "1" } : {}) }, body: JSON.stringify({ orders: [{ id: "client-forged" }], local: "other", modo: "demo" }) }));
   return { status: response.status, result: await response.json(), calls, rpcCalls, clientTokens };
 }
 test("anonymous/courier cannot activate the receiver", async () => {
@@ -54,4 +58,18 @@ test("stale PC1 data never writes orders; a database failure is not reported as 
 });
 test("another tablet's recent consultation does not download the snapshot again", async () => {
   const r = await invoke({ recent:true }); assert.equal(r.status,200); assert.equal(r.result.unchanged,true); assert.equal(r.calls.length,0);
+  assert.equal(r.result.version,"a".repeat(64));
+  assert.match(r.result.dataVersion,/^[a-f0-9]{64}$/);
+});
+
+test("an unchanged confirmed source can be idle without rejecting it or importing old data",async()=>{
+  const r=await invoke({stale:true,unchanged:true});assert.equal(r.status,200);assert.equal(r.result.idle,true);assert.equal(r.result.unchanged,true);assert.equal(r.result.version,"a".repeat(64));assert.equal(r.rpcCalls.length,0);assert.equal(r.result.imported,0);
+});
+
+test("a successful new version is returned so screens can detect newly committed orders",async()=>{
+  const r=await invoke();assert.equal(r.result.version,"b".repeat(64));assert.equal(r.result.imported,2);
+});
+
+test("a new screen requests a complete server snapshot for source issue diagnostics",async()=>{
+  const r=await invoke({fullRead:true,recent:true});assert.equal(r.status,200);assert.equal(r.calls.length,1);assert.equal(r.calls[0][2],undefined);assert.equal(r.result.missingAddressCount,0);
 });
