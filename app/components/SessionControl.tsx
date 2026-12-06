@@ -77,7 +77,7 @@ export default function SessionControl() {
 
   return (
     <>
-      <header className="w-full border-b border-[#E8DCE7] bg-[#FFFFFF] text-sm text-[#5E475B]">
+      <header className="app-toolbar w-full border-b border-[#E8DCE7] bg-[#FFFFFF] text-sm text-[#5E475B]">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
           <div className="min-w-0 text-[#3A0F3D]">
             <strong className="tracking-wide">RONDA</strong>
@@ -105,7 +105,7 @@ export default function SessionControl() {
 
       <nav
         aria-label="Navegación principal"
-        className={`fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "xl:hidden"}`}
+        className={`app-bottom-nav fixed inset-x-0 bottom-0 z-[1100] border-t border-[#E8DCE7] bg-[#FFFFFF] pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-1.5 shadow-[0_-8px_30px_-18px_rgba(58,15,61,0.35)] ${esCadete ? "" : "xl:hidden"}`}
       >
         <div className="mx-auto flex max-w-lg items-stretch justify-around px-2">
           {sections.map(({ href, label }) => {

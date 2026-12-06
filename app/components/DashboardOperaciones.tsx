@@ -147,10 +147,10 @@ export default function DashboardOperaciones() {
 
 
   return (
-    <div className="space-y-5">
+    <div className="operations-dashboard space-y-5">
       {error && <p role="alert" className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4 text-sm">{error}</p>}
 
-      <section aria-label="Resumen del turno" className="mb-1 grid grid-cols-3 gap-2 sm:gap-5">
+      <section aria-label="Resumen del turno" className="shift-summary mb-1 grid grid-cols-3 gap-2 sm:gap-5">
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-6">
           <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Listos</p>
           <p className="mt-2 text-2xl font-bold sm:mt-3 sm:text-4xl">{cargando ? "—" : pedidosListos.length}</p>

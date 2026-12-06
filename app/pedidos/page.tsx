@@ -478,7 +478,7 @@ export default function Pedidos() {
   };
 
   return (
-    <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 lg:pb-10 lg:px-10">
+    <main className="operations-main min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 lg:pb-10 lg:px-10">
       <div className="mx-auto max-w-7xl">
       <SectionHeader eyebrow="Gestión de pedidos" title="Pedidos" description="Consultá y organizá los pedidos del restaurante." />
       {requiereSesion && !mostrarFormulario && <AvisoSesion />}
@@ -640,7 +640,7 @@ export default function Pedidos() {
 
 
 
-      <section aria-label="Resumen de pedidos" className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
+      <section aria-label="Resumen de pedidos" className="shift-summary mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         <div className="min-w-0 rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-2.5 sm:p-5">
           <p className="text-sm leading-tight text-[#765E73] sm:text-sm">Total de pedidos</p>
           <p className="mt-2 text-2xl font-bold sm:text-3xl">{totalPedidos}</p>
@@ -657,7 +657,7 @@ export default function Pedidos() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-3 sm:p-6">
+      <section className="orders-panel rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-3 sm:p-6">
         <div className="mb-4 sm:mb-6">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold sm:text-xl">{mostrarEliminados ? "Pedidos eliminados" : "Listado de pedidos"}</h2>{puedeGestionarPedidos && <button type="button" onClick={() => setMostrarEliminados(!mostrarEliminados)} className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold">{mostrarEliminados ? "Ver pedidos activos" : `Eliminados (${pedidosEliminados.length})`}</button>}</div>
           <p className="mt-1 text-sm text-[#765E73] sm:text-sm">
@@ -665,7 +665,7 @@ export default function Pedidos() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:flex sm:flex-col sm:gap-4">
+        <div className="orders-list grid grid-cols-1 gap-4 md:grid-cols-2 sm:flex sm:flex-col sm:gap-4">
           {mensajeError && (
             <p role="alert" className="col-span-full rounded-lg border border-red-900 bg-red-950/50 p-3 text-xs text-red-200 sm:p-4 sm:text-sm">
               {mensajeError}
@@ -678,7 +678,7 @@ export default function Pedidos() {
           {pedidosVisibles.map((pedido) => (
             <div
               key={pedido.id}
-              className="flex min-w-0 flex-col items-start justify-between gap-2 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2.5 sm:flex-row sm:items-center sm:gap-4 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:px-0 sm:pb-4 sm:last:border-0"
+              className="order-row flex min-w-0 flex-col items-start justify-between gap-2 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2.5 sm:flex-row sm:items-center sm:gap-4 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:px-0 sm:pb-4 sm:last:border-0"
             >
               <div>
                 <p className="text-xs font-semibold sm:text-base">Pedido #{pedido.numero}</p>

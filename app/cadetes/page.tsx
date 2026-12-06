@@ -128,7 +128,7 @@ export default function CadetesPage() {
   });
 
   return (
-    <main className="min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 lg:pb-10 lg:px-10">
+    <main className="operations-main min-h-screen bg-[#FAF7F1] px-4 py-5 pb-24 text-[#3A0F3D] sm:px-6 sm:pt-8 lg:pb-10 lg:px-10">
       <div className="mx-auto max-w-7xl">
         <SectionHeader
           eyebrow="Gestión del equipo"
@@ -143,7 +143,7 @@ export default function CadetesPage() {
             </div>}
         />
 
-        <section aria-label="Resumen de cadetes" className="mb-6 grid grid-cols-3 gap-2 sm:mb-8 sm:gap-4">
+        <section aria-label="Resumen de cadetes" className="shift-summary mb-6 grid grid-cols-3 gap-2 sm:mb-8 sm:gap-4">
           {[
             { label: "Cadetes registrados", value: cargando ? "—" : cadetes.length, icon: "01", tone: "bg-[#B794F4]/25 text-[#3A0F3D]" },
             { label: "En turno", value: cargando ? "—" : cadetesEnTurno, icon: "02", tone: "bg-[#FF8F7A]/25 text-[#3A0F3D]" },
@@ -162,8 +162,8 @@ export default function CadetesPage() {
       {mensaje && <p role="status" className="mb-4 rounded-lg border border-[#B794F4] bg-white p-4 text-sm">{mensaje}</p>}
       {error && <p role="alert" className="mb-4 rounded-lg border border-red-300 bg-white p-4 text-sm text-red-800">{error}</p>}
 
-      <section className="rounded-[1.75rem] border border-[#E8DCE7] bg-white p-4 shadow-[0_18px_48px_-34px_rgba(58,15,61,0.45)] sm:p-6 lg:p-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <section className="courier-panel rounded-[1.75rem] border border-[#E8DCE7] bg-white p-4 shadow-[0_18px_48px_-34px_rgba(58,15,61,0.45)] sm:p-6 lg:p-8">
+        <div className="courier-panel-heading mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#A47ACF]">Operación diaria</p>
             <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#3A0F3D]">Equipo de reparto</h2>
@@ -175,7 +175,7 @@ export default function CadetesPage() {
         {cargando ? <p className="text-sm text-[#765E73]">Cargando cadetes…</p> : cadetes.length === 0 ? (
           <p className="rounded-lg bg-[#FAF7F1] p-4 text-sm text-[#765E73]">Todavía no hay cuentas con rol de cadete.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-4">
+          <div className="courier-grid grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-4">
             {cadetes.map((cadete) => {
               const turno = turnosPorCadete.get(cadete.id);
               const rutasCadete = rutasActivas.filter((ruta) => ruta.courier_id === cadete.id);
@@ -183,7 +183,7 @@ export default function CadetesPage() {
               const vueltaAsignada = rutasCadete.length > 0;
               const turnoLabel = TURNOS.find((opcion) => opcion.value === turno?.shift_code)?.label ?? turno?.shift_code;
               return (
-                <article key={cadete.id} className="group relative min-w-0 overflow-hidden rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2.5 transition duration-200 hover:-translate-y-0.5 hover:border-[#B794F4] hover:shadow-[0_14px_34px_-22px_rgba(58,15,61,0.55)] sm:rounded-2xl sm:p-5">
+                <article key={cadete.id} className="courier-card group relative min-w-0 overflow-hidden rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2.5 transition duration-200 hover:-translate-y-0.5 hover:border-[#B794F4] hover:shadow-[0_14px_34px_-22px_rgba(58,15,61,0.55)] sm:rounded-2xl sm:p-5">
                   <div className={`absolute inset-x-0 top-0 h-1 ${vueltaAsignada ? "bg-[#FF8F7A]" : turno ? "bg-[#B794F4]" : "bg-[#E8DCE7]"}`} />
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <div className="flex min-w-0 items-center gap-3">
@@ -202,7 +202,7 @@ export default function CadetesPage() {
                   {rutasCadete.map((ruta) => <div key={ruta.id} className="mt-4 rounded-2xl border border-[#B794F4]/50 bg-white p-3 sm:p-4"><p className="text-sm font-semibold">Vuelta actual · {ruta.route_orders.length} pedidos</p><CerrarVuelta rutaId={ruta.id} cadete={cadete.full_name || "Cadete"} pendientes={ruta.route_orders.filter((pedido) => pedido.orders?.status !== "delivered").length} pedidosIds={ruta.route_orders.map((pedido) => pedido.order_id)} onCambio={cargarDatos} /></div>)}
                   {turno ? (
                     <>
-                      <div className="mt-3 grid grid-cols-2 gap-1.5 sm:mt-5 sm:gap-3">
+                      <div className="courier-totals mt-3 grid grid-cols-2 gap-1.5 sm:mt-5 sm:gap-3">
                         <div className="min-w-0 rounded-xl border border-[#E8DCE7] bg-white p-2 sm:rounded-2xl sm:p-4">
                           <p className="text-xs font-semibold uppercase leading-tight tracking-wide text-[#765E73] sm:text-xs">Acumulado del turno</p>
                           <p className="mt-1 break-words text-base font-extrabold tracking-tight text-[#3A0F3D] sm:mt-2 sm:text-2xl">{formatoPesos.format(Number(turno.delivery_fee_total) || 0)}</p>
@@ -253,7 +253,7 @@ export default function CadetesPage() {
         )}
       </section>
 
-        <p className="mt-5 px-1 text-xs leading-5 text-[#8A7788]">La lista se actualiza automáticamente. Los importes se suman al asignar el pedido y el total vuelve a cero al iniciar un turno nuevo.</p>
+        <p className="courier-footnote mt-5 px-1 text-xs leading-5 text-[#8A7788]">La lista se actualiza automáticamente. Los importes se suman al asignar el pedido y el total vuelve a cero al iniciar un turno nuevo.</p>
       </div>
     </main>
   );

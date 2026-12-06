@@ -315,3 +315,125 @@ html[data-theme="dark"] .kitchen-order-card.is-recommended { border-color: #B794
 @media (display-mode: fullscreen), (display-mode: standalone) {
   body { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 }
+
+.delysoft-issues { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.delysoft-issue { min-width: 0; }
+.delysoft-issue summary { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-size: 13px; font-weight: 650; }
+.delysoft-issue summary span { font-size: 12px; font-weight: 450; text-decoration: underline; text-underline-offset: 3px; }
+.delysoft-issue p { max-width: 65ch; padding: 0 0 10px; font-size: 13px; line-height: 1.5; }
+
+/* Compact tablet workspace; keep touch targets separate from text size. */
+@media (min-width: 640px) and (max-width: 1279px), (min-width: 1280px) and (max-width: 1439px) and (pointer: coarse) {
+  .operations-main { padding: 12px 14px 80px; font-size: 14px; }
+  .operations-main .text-sm { font-size: 13px; line-height: 1.4; }
+  .operations-main h2 { font-size: 17px; }
+  .operations-main h3 { font-size: 15px; }
+  .operations-main button, .operations-main select { min-height: 44px; font-size: 13px; }
+  .operations-main input:not([type="checkbox"]):not([type="radio"]), .operations-main select, .operations-main textarea { min-height: 44px; font-size: 16px; }
+  .operations-sidebar { display: none; }
+  .operations-titlebar { margin-bottom: 10px; gap: 8px; }
+  .operations-titlebar h1, .operations-main > .max-w-7xl > h1 { font-size: 21px; line-height: 1.25; }
+  .operations-titlebar > a { min-height: 44px; padding: 8px 14px; font-size: 13px; }
+  .operations-titlebar button[aria-controls="menu-despacho"] { display: none; }
+  .operations-dashboard > :not(:last-child) { margin-bottom: 10px; }
+  .app-toolbar > div:first-child { padding: 5px 14px; }
+  .app-toolbar button { min-height: 44px; font-size: 12px; padding-top: 6px; padding-bottom: 6px; }
+  .app-toolbar strong { font-size: 13px; }
+  .delysoft-statusbar { padding: 4px 14px; font-size: 12px; line-height: 1.4; }
+  .delysoft-statusbar > div:first-child { min-height: 24px; }
+  .delysoft-statusbar > div:first-child > span { font-size: 11px; }
+  .delysoft-issue summary { min-height: 44px; font-size: 12px; }
+  .app-bottom-nav { display: block; padding-top: 3px; }
+  .app-bottom-nav a { min-height: 44px; padding: 4px 12px; font-size: 12px; gap: 7px; }
+  .app-bottom-nav svg { width: 18px; height: 18px; }
+
+  .section-header { padding: 12px 16px; margin-bottom: 12px; border-radius: 16px; box-shadow: none; }
+  .section-header > [aria-hidden] { display: none; }
+  .section-header-content { align-items: center; gap: 10px; }
+  .section-header-copy { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "back title" "description description"; align-items: center; gap: 4px 12px; flex: 1; min-width: 0; }
+  .section-header-copy > a { grid-area: back; margin: 0; min-height: 44px; padding: 4px 10px; font-size: 12px; }
+  .section-header-eyebrow { display: none; }
+  .section-header-title { grid-area: title; margin: 0; font-size: 22px; line-height: 1.2; }
+  .section-header-description { grid-area: description; margin: 0; max-width: none; font-size: 12px; line-height: 1.4; }
+  .section-header-content > :not(.section-header-copy) { padding: 8px 10px; gap: 8px; }
+  .section-header-content > :not(.section-header-copy) > span { width: 30px; height: 30px; font-size: 15px; }
+  .shift-summary { gap: 8px; margin-bottom: 12px; }
+  .shift-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; box-shadow: none; }
+  .shift-summary > div > span { display: none; }
+  .shift-summary > div > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+  .shift-summary p:first-child { font-size: 12px; line-height: 1.25; }
+  .shift-summary p:last-child { margin: 0; font-size: 24px; line-height: 1; }
+  .courier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .courier-card { padding: 12px; border-radius: 14px; }
+  .courier-card h3 { font-size: 16px; }
+  .courier-card .p-4 { padding: 10px; }
+  .courier-card .mt-4 { margin-top: 10px; }
+  .courier-card p.font-extrabold { font-size: 20px; margin-top: 4px; }
+  .courier-panel, .orders-panel { padding: 12px; border-radius: 16px; }
+  .courier-panel-heading { margin-bottom: 12px; gap: 8px; }
+  .courier-panel-heading p:first-child, .courier-panel-heading > span, .courier-footnote { display: none; }
+  .courier-panel-heading p { font-size: 12px; line-height: 1.4; }
+  .courier-card > .flex > .flex > span { width: 36px; height: 36px; border-radius: 11px; }
+  .courier-totals { margin-top: 12px; gap: 8px; }
+  .courier-totals > div { padding: 8px; border-radius: 11px; }
+  .courier-totals p:first-child { font-size: 11px; letter-spacing: 0; }
+  .orders-panel > div:first-child { margin-bottom: 8px; }
+  .orders-panel > div:first-child > p { display: none; }
+  .orders-list { gap: 0; }
+  .order-row { padding: 10px 0; gap: 10px; }
+  .order-row > div:first-child { min-width: 0; }
+  .order-row > div:first-child > p:first-child { font-size: 14px; }
+  .order-row p { margin-top: 2px; }
+
+  .dispatch { border-radius: 16px; }
+  .dispatch-header { gap: 10px; padding: 10px 12px; }
+  .dispatch-heading { gap: 8px; }
+  .dispatch-heading-icon { width: 34px; height: 34px; border-radius: 11px; }
+  .dispatch-heading-icon svg { width: 20px; height: 20px; }
+  .dispatch-heading h2 { font-size: 16px; }
+  .dispatch-heading p { font-size: 11px; margin-top: 2px; }
+  .dispatch-steps { gap: 10px; }
+  .dispatch-steps li { gap: 5px; font-size: 11px; }
+  .dispatch-steps li > span { width: 23px; height: 23px; }
+  .dispatch-toolbar { gap: 6px; padding: 8px; }
+  .dispatch-search { flex-basis: 140px; padding: 0 10px; border-radius: 11px; }
+  .dispatch-search input { height: 44px; }
+  .dispatch-list-toggle { min-height: 44px; padding: 0 10px; border-radius: 11px; font-size: 12px; }
+  .dispatch-list-toggle svg { width: 17px; height: 17px; }
+  .dispatch-trip-legend { gap: 6px; padding: 0 8px 8px; }
+  .dispatch-trip-legend > button { min-height: 44px; padding: 6px 10px; font-size: 12px; }
+  .dispatch-group-hint { padding: 0 8px 8px; font-size: 11px; }
+  .dispatch-map-frame > div:first-child { height: clamp(300px, 45svh, 420px); }
+  .operations-main .dispatch-map-button { min-height: 48px; font-size: 14px; }
+  .dispatch-dock { gap: 10px; padding: 10px; }
+  .dispatch-selection-title h3, .dispatch-couriers legend { font-size: 13px; }
+  .dispatch-count { min-width: 22px; height: 22px; font-size: 11px; }
+  .dispatch-selection-empty { padding: 10px 8px; font-size: 12px; }
+  .dispatch-selected-orders { max-height: 145px; }
+  .dispatch-selected-orders li { gap: 6px; padding: 6px; }
+  .dispatch-selected-orders strong { font-size: 13px; }
+  .dispatch-selected-orders small { font-size: 11px; }
+  .dispatch-couriers legend { margin-bottom: 6px; }
+  .dispatch-courier-list { gap: 6px; max-height: 285px; }
+  .dispatch-courier { min-height: 58px; padding: 8px; gap: 8px; border-radius: 12px; }
+  .dispatch-avatar { width: 32px; height: 32px; font-size: 12px; border-radius: 10px; }
+  .dispatch-courier-label strong { font-size: 13px; }
+  .dispatch-courier-label small { margin-top: 3px; font-size: 11px; }
+  .dispatch-assign { min-height: 48px; padding: 10px 12px; border-radius: 12px; font-size: 13px; }
+  .dispatch-feedback, .dispatch-warning { padding: 8px; font-size: 12px; }
+  .kitchen-panel-toggle { min-height: 48px; padding: 6px 12px; }
+  .kitchen-panel-toggle strong { font-size: 11px; }
+  .kitchen-panel-toggle small, .kitchen-panel-help { font-size: 12px; }
+  .kitchen-panel-content { padding: 0 8px 8px; }
+  .kitchen-order-card { flex-basis: 230px; padding: 8px; border-radius: 12px; }
+  .kitchen-order-info { min-height: 54px; }
+  .kitchen-order-info strong { font-size: 13px; }
+  .kitchen-ready-button { min-height: 44px; margin-top: 4px; font-size: 13px; }
+  .kitchen-message { font-size: 12px; padding: 6px 8px; }
+}
+@media (min-width: 768px) and (max-width: 1279px), (min-width: 1280px) and (max-width: 1439px) and (pointer: coarse) {
+  .dispatch-workspace { grid-template-columns: minmax(0, 1fr) 240px; }
+}
+@media (min-width: 640px) and (max-width: 899px) {
+  .section-header-content > :not(.section-header-copy) { display: none; }
+}
