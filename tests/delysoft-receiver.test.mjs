@@ -8,7 +8,7 @@ function receiver(responses, { user="staff", visible=true }={}) {
   const events=new EventTarget();events.addEventListener("operaciones:actualizar",()=>changes++);
   const control=startDelysoftReceiver({
     userId:"staff",getSession:async()=>({user:{id:user},access_token:"test"}),
-    fetch:async()=>{requests++;const response=responses[Math.min(current++,responses.length-1)];if(response instanceof Error)throw response;return Response.json(response.body??response,{status:response.status??200});},
+    fetch:async function(){assert.equal(this,globalThis,"native browser fetch must use the global receiver");requests++;const response=responses[Math.min(current++,responses.length-1)];if(response instanceof Error)throw response;return Response.json(response.body??response,{status:response.status??200});},
     visible:()=>visible,status:update=>{status=update(status);},changed:()=>events.dispatchEvent(new Event("operaciones:actualizar")),
     schedule:(fn,delay)=>{const id=Symbol();timers.set(id,{fn,delay});return id;},cancel:id=>timers.delete(id),
   });

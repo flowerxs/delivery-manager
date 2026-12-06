@@ -19,6 +19,8 @@ type Options = {
 
 /** Receive then signal committed data changes, independently of Supabase Realtime. */
 export function startDelysoftReceiver(options: Options) {
+  // Native browser fetch requires the Window/global receiver, not the options object.
+  const request = options.fetch.bind(globalThis);
   const schedule = options.schedule ?? ((callback, delay) => setTimeout(callback, delay));
   const cancel = options.cancel ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   const lifetime = new AbortController();
@@ -34,7 +36,7 @@ export function startDelysoftReceiver(options: Options) {
     const session = await options.getSession();
     if (disposed) return true;
     if (session?.user.id !== options.userId) return false;
-    const response = await options.fetch("/api/delysoft/sync", {
+    const response = await request("/api/delysoft/sync", {
       method: "POST", headers: { Authorization: `Bearer ${session.access_token}`, ...(firstSuccess ? { "X-Delysoft-Full-Read": "1" } : {}) },
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(60000)]),
       cache: "no-store",
