@@ -3,9 +3,10 @@
 import { useRef, useState, type FormEvent } from "react";
 import { createClient } from "../../utils/supabase/client";
 
-export default function EditarPerfilCadete({ cadeteId, nombre, onGuardado }: {
+export default function EditarPerfilCadete({ cadeteId, nombre, nombreVisible, onGuardado }: {
   cadeteId: string;
   nombre: string | null;
+  nombreVisible: string | null;
   onGuardado: () => Promise<unknown>;
 }) {
   const [abierto, setAbierto] = useState(false);
@@ -17,7 +18,7 @@ export default function EditarPerfilCadete({ cadeteId, nombre, onGuardado }: {
 
   function abrir() {
     esperado.current = nombre;
-    setBorrador(nombre ?? "");
+    setBorrador(nombreVisible ?? "");
     setError("");
     setAbierto(true);
   }
@@ -52,7 +53,7 @@ export default function EditarPerfilCadete({ cadeteId, nombre, onGuardado }: {
   }
 
   if (!abierto) return <button type="button" className="mt-2 min-h-11 rounded-lg px-2 text-sm font-semibold underline underline-offset-4"
-    aria-label={`Editar perfil de ${nombre || "cadete"}`} onClick={abrir}>Editar perfil</button>;
+    aria-label={`Editar perfil de ${nombreVisible || "cadete"}`} onClick={abrir}>Editar perfil</button>;
 
   return <form className="mt-3 space-y-2 rounded-xl border border-[#D6C6D8] p-3" onSubmit={guardar}>
     <label className="block text-sm font-semibold">

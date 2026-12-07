@@ -1,6 +1,6 @@
 export type DelysoftStatus = {
   enabled?: boolean; paused?: boolean; code?: string; message?: string; error?: string;
-  capturedAt?: string; lastSuccessAt?: string; version?: string; dataVersion?: string; idle?: boolean; unchanged?: boolean;
+  capturedAt?: string; version?: string; dataVersion?: string; idle?: boolean; unchanged?: boolean;
   imported?: number; updated?: number; excluded?: number; located?: number;
   needsReview?: number; reviewNumbers?: number[];
   missingAddressCount?: number; missingAddressNumbers?: number[];
@@ -35,7 +35,7 @@ export function startDelysoftReceiver(options: Options) {
   async function receive() {
     const session = await options.getSession();
     if (disposed) return true;
-    if (session?.user.id !== options.userId) throw new Error("La sesión del mostrador venció. Volvé a iniciar sesión.");
+    if (session?.user.id !== options.userId) return false;
     const response = await request("/api/delysoft/sync", {
       method: "POST", headers: { Authorization: `Bearer ${session.access_token}`, ...(firstSuccess ? { "X-Delysoft-Full-Read": "1" } : {}) },
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(60000)]),
@@ -55,7 +55,7 @@ export function startDelysoftReceiver(options: Options) {
     }
     if (!response.ok) throw new Error(result.error || "No se pudo consultar Delysoft.");
     enabled = result.enabled === true;
-    options.status(previous => ({ ...previous, ...result, code: undefined, error: undefined, paused: false, lastSuccessAt: enabled ? new Date().toISOString() : previous.lastSuccessAt }));
+    options.status(previous => ({ ...previous, ...result, code: undefined, error: undefined, paused: false }));
     if (enabled) {
       const changed = firstSuccess || (result.version !== undefined && result.version !== lastVersion)
         || (result.dataVersion !== undefined && result.dataVersion !== lastDataVersion)

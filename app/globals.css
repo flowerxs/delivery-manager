@@ -437,37 +437,3 @@ html[data-theme="dark"] .kitchen-order-card.is-recommended { border-color: #B794
 @media (min-width: 640px) and (max-width: 899px) {
   .section-header-content > :not(.section-header-copy) { display: none; }
 }
-
-.operational-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.operational-pagination button { min-height: 44px; padding: 0 12px; border: 1px solid #D6C6D8; border-radius: 10px; font-weight: 600; }
-.operational-pagination button:disabled { opacity: .45; }
-.kitchen-order-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
-.kitchen-order-strip .kitchen-order-card { min-width: 0; }
-@media (max-width: 479px) {
-  .kitchen-order-strip { grid-template-columns: minmax(0, 1fr); }
-}
-
-@media (min-width: 640px) and (max-width: 1279px), (min-width: 1280px) and (pointer: coarse) {
-  .operations-main:has(.operations-dashboard) { min-height: 0; }
-  div:has(> .operations-main .operations-dashboard) { min-height: 0; }
-  .operations-dashboard .shift-summary,
-  .operations-main .shift-summary:has(+ .orders-panel),
-  .dispatch-header,
-  .dispatch-map-hint,
-  .dispatch-manual-note,
-  .dispatch-selection-empty,
-  .tablet-support-copy,
-  .section-header-description,
-  .orders-panel .order-row-time,
-  .kitchen-panel-help > p { display: none; }
-  .dispatch-map-frame > div:first-child { height: clamp(220px, calc(100dvh - 310px), 460px); }
-  .dispatch-courier-list { max-height: none; flex-direction: column; }
-  .dispatch-courier { min-height: 44px; padding: 5px 8px; flex-basis: auto; }
-  .dispatch-trip-legend { flex-wrap: wrap; }
-  .order-row > div:first-child > p:first-child { font-size: 20px; line-height: 1.15; }
-}
-
-@media (min-width: 640px) and (max-width: 767px) {
-  .dispatch-workspace { grid-template-columns: minmax(0, 1fr) 205px; }
-  .dispatch-dock { border-top: 0; border-left: 1px solid var(--dispatch-line); }
-}

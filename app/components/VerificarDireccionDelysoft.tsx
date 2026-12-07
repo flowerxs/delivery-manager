@@ -7,8 +7,7 @@ import { delysoftAddressParts } from "../../utils/delysoft-address";
 type Suggestion = { placeId: string; label: string; detail: string };
 export default function VerificarDireccionDelysoft({ id, address, number }: { id: string; address: string; number: string }) {
   const [open, setOpen] = useState(false);
-  const originalQuery = delysoftAddressParts(address)?.query ?? address.replace(/^\s*\[entrega\]\s*/i, "");
-  const [query, setQuery] = useState(originalQuery);
+  const [query, setQuery] = useState(() => delysoftAddressParts(address)?.query ?? address.replace(/^\s*\[entrega\]\s*/i, ""));
   const [search, setSearch] = useState<{ sessionId: string; searchId: string; suggestions: Suggestion[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,11 +20,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
           const { data: { session } } = await createClient().auth.getSession();
           if (!session) throw new Error("Volvé a iniciar sesión.");
           setSearch(null); setError("");
-          const revisandoTicket = query.trim() === originalQuery && Boolean(delysoftAddressParts(address));
-          const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({
-            action: revisandoTicket ? "resolve" : "search",
-            query: revisandoTicket && address.trim().length <= 180 ? address.trim() : query.trim(),
-          }), signal: controller.signal });
+          const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "resolve", query: query.trim() }), signal: controller.signal });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "No se pudo buscar la dirección.");
           if (controller.signal.aborted) return;
@@ -40,7 +35,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       })();
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, query, id, address, originalQuery]);
+  }, [open, query, id, address]);
   async function select(item: Suggestion) {
     if (!search || busy) return;
     setBusy(true); setError("");
@@ -48,7 +43,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       const db = createClient();
       const { data: { session } } = await db.auth.getSession();
       if (!session) throw new Error("Volvé a iniciar sesión.");
-      const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "quote", sessionId: search.sessionId, searchId: search.searchId, placeId: item.placeId, expectedQuery: query.trim() }), signal: AbortSignal.timeout(30000) });
+      const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "quote", sessionId: search.sessionId, searchId: search.searchId, placeId: item.placeId }), signal: AbortSignal.timeout(30000) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo verificar la dirección.");
       if (!result.quoteable || !result.zone) throw new Error("Elegí una dirección dentro de la cobertura de Misushi.");
@@ -60,7 +55,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
+    <button type="button" onClick={() => { setSearch(null); setError(""); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
     {open && <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby={`locate-${id}`} className="max-h-[85svh] w-full max-w-lg overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
       <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
       <p className="my-3 break-words text-sm">Ticket: {address}</p>
