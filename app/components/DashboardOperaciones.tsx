@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DespachoMapa, { type PropuestaMapa } from "./DespachoMapa";
 import { createClient } from "../../utils/supabase/client";
 import CerrarTurno from "./CerrarTurno";
-import CocinaMapa, { type PedidoCocinaMapa } from "./CocinaMapa";
+import CocinaMapa from "./CocinaMapa";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 import { withDelysoftNumbers } from "../../utils/order-numbers";
 import { couriersForDispatch } from "../../utils/dispatch-couriers";
@@ -56,15 +56,6 @@ export default function DashboardOperaciones() {
   const primerCalculoRef = useRef(false);
   const calculandoRef = useRef(false);
   const contextoPlanRef = useRef<{ ready: PedidoDashboard[]; active: ActiveTripContext[] }>({ ready: [], active: [] });
-  const mapaRef = useRef<HTMLDivElement>(null);
-  const [enfoque, setEnfoque] = useState<{ id: string; version: number } | null>(null);
-  const pedidoEnfocado = [...pedidosListos, ...pedidosCocina].find((pedido) => pedido.id === enfoque?.id) ?? null;
-  function verEnMapa(pedido: PedidoCocinaMapa) {
-    setEnfoque((actual) => ({ id: pedido.id, version: (actual?.version ?? 0) + 1 }));
-    mapaRef.current?.focus({ preventScroll: true });
-    mapaRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-  }
-
   const cadetesDisponibles = useMemo(
     () => cadetes.filter((cadete) => presentes.includes(cadete.id) && !rutasActivas.some((ruta) => ruta.courier_id === cadete.id)),
     [cadetes, rutasActivas, presentes],
@@ -165,8 +156,8 @@ export default function DashboardOperaciones() {
         </div>
       </section>
 
-      <div ref={mapaRef} tabIndex={-1} aria-label="Mapa del despacho" className="scroll-mt-4 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
-        <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={recomendaciones?.routes} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void actualizarRecomendaciones()} calculando={cargandoRecomendaciones} planCalculado={Boolean(recomendaciones)} errorCalculo={errorRecomendaciones} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={recomendaciones?.stale} panelCocina={<CocinaMapa pedidos={pedidosCocina} sugerencias={recomendaciones?.recommendations ?? []} desactualizado={recomendaciones?.stale} calculando={cargandoRecomendaciones} errorCalculo={errorRecomendaciones} onCalcular={() => void actualizarRecomendaciones()} onVer={verEnMapa} onListo={cargarDatos} />} />
+      <div>
+        <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={recomendaciones?.routes} onAsignado={cargarDatos} onCalcular={() => void actualizarRecomendaciones()} calculando={cargandoRecomendaciones} planCalculado={Boolean(recomendaciones)} errorCalculo={errorRecomendaciones} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={recomendaciones?.stale} panelCocina={<CocinaMapa pedidos={pedidosCocina} sugerencias={recomendaciones?.recommendations ?? []} desactualizado={recomendaciones?.stale} calculando={cargandoRecomendaciones} errorCalculo={errorRecomendaciones} onCalcular={() => void actualizarRecomendaciones()} onListo={cargarDatos} />} />
       </div>
 
       <details className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4"><summary className="flex min-h-12 cursor-pointer items-center font-semibold">Turno del local</summary><CerrarTurno /></details>
