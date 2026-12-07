@@ -9,6 +9,11 @@ import { missingDeliveryAddresses } from "../../../../utils/delysoft-source-issu
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === "preview") {
+    return Response.json({ enabled: false, message: "Vista previa · recepción real pausada." }, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
   // One budget covers pagination, retries and geocoding, rather than 25s per page.
   // Leave time to commit and respond before the browser's 60s deadline.
   const budget = AbortSignal.timeout(50000);
@@ -40,6 +45,21 @@ export async function POST(request: Request) {
   if (!fullRead && state.last_run_at && Date.now() - Date.parse(state.last_run_at) < 10000) {
     return Response.json({ enabled: true, unchanged: true, idle: false, version: state.version, dataVersion: await dataVersion(), capturedAt: state.captured_at }, { headers });
   }
+  let capturedAt: string | null = null;
+  let etapa = "base";
+  async function registrar(resultado: string, importados = 0, ubicados = 0) {
+    try {
+      const { error } = await db.rpc("record_delysoft_sync_event", {
+        p_outcome: resultado, p_captured_at: capturedAt,
+        p_imported: importados, p_located: ubicados,
+      });
+      if (error && !["PGRST202", "42883"].includes(error.code)) {
+        console.warn("[delysoft-sync] monitoring write failed", { code: error.code });
+      }
+    } catch {
+      console.warn("[delysoft-sync] monitoring unavailable");
+    }
+  }
   try {
     const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
     if (closureError) {
@@ -47,7 +67,9 @@ export async function POST(request: Request) {
       throw new Error("closure");
     }
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
+    etapa = "fuente";
     const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined);
+    capturedAt = snapshot.capturedAt;
     const age = Date.now() - Date.parse(snapshot.capturedAt);
     const unchanged = snapshot.version === state.version;
     const missingAddresses = missingDeliveryAddresses(snapshot.orders);
@@ -55,8 +77,15 @@ export async function POST(request: Request) {
       missingAddressCount: missingAddresses.length,
       missingAddressNumbers: missingAddresses.slice(0, 10).map(order => order.number),
     } : {};
-    if (age > 15 * 60000 && !unchanged) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
-    if (age < -5 * 60000) return Response.json({ error: "La fecha de lectura de PC1 no es válida. Revisá el reloj del equipo y el lector." }, { status: 503, headers });
+    if (age > 15 * 60000 && !unchanged) {
+      await registrar("pc1_atrasada");
+      return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
+    }
+    if (age < -5 * 60000) {
+      await registrar("reloj_pc1");
+      return Response.json({ error: "La fecha de lectura de PC1 no es válida. Revisá el reloj del equipo y el lector." }, { status: 503, headers });
+    }
+    etapa = "base";
     const { data: result, error } = unchanged ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
       // The existing orders table requires a non-null phone. Missing contact stays empty,
       // not a made-up number; this also works with the SQL already installed by the store.
@@ -98,8 +127,10 @@ export async function POST(request: Request) {
       const order = item.orders as unknown as { delysoft_order_number: number } | null;
       return order ? [order.delysoft_order_number] : [];
     });
+    await registrar(age > 15 * 60000 ? "sin_cambios" : "ok", result?.imported ?? 0, located);
     return Response.json({ enabled: true, version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, located, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues }, { headers });
   } catch (error) {
+    await registrar(etapa === "fuente" ? "error_fuente" : "error_base");
     console.error("[delysoft-sync] failed", error instanceof Error ? error.message : "unknown");
     if (error instanceof Error && ["DelysoftSnapshotChangedError", "DelysoftReadingUnavailableError"].includes(error.name)) {
       return Response.json({ error: error.message }, { status: 503, headers });

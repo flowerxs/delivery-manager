@@ -7,7 +7,7 @@ import { missingDeliveryAddresses } from "../utils/delysoft-source-issues.ts";
 
 const code = ts.transpileModule(await readFile(new URL("../app/api/delysoft/sync/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false } = {}) {
-  const calls = [], rpcCalls = [], clientTokens = [];
+  const calls = [], rpcCalls = [], monitor = [], clientTokens = [];
   const capturedAt = new Date(Date.now() - (stale ? 3600000 : 1000)).toISOString();
   const state = { enabled, delivery_only: deliveryOnly, version: "a".repeat(64), captured_at: capturedAt, last_run_at: recent ? new Date().toISOString() : null };
   const tables = { profiles: { role }, delysoft_sync_state: state, operating_shift_closures: { id: "closure" }, orders: [], delysoft_order_imports: [] };
@@ -18,7 +18,7 @@ async function invoke({ role = "operations", auth = true, enabled = true, delive
       const q = { select() { return q; }, eq() { return q; }, order() { return q; }, limit() { return q; }, is() { return q; }, not() { return q; }, or() { return q; }, in() { return q; }, maybeSingle: async () => result(), then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject); } };
       return q;
     },
-    rpc: async (name, args) => { rpcCalls.push({ name, args }); return { data: { imported: 2, excluded: 4 }, error: rpcError ? {} : null }; },
+    rpc: async (name, args) => { (name === "record_delysoft_sync_event" ? monitor : rpcCalls).push({ name, args }); return { data: { imported: 2, excluded: 4 }, error: rpcError ? {} : null }; },
   };
   const exports = {};
   new Function("require", "exports", code)((path) => {
@@ -32,7 +32,7 @@ async function invoke({ role = "operations", auth = true, enabled = true, delive
     throw new Error(path);
   }, exports);
   const response = await exports.POST(new Request("http://localhost/api/delysoft/sync", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-token", ...(fullRead ? { "X-Delysoft-Full-Read": "1" } : {}) }, body: JSON.stringify({ orders: [{ id: "client-forged" }], local: "other", modo: "demo" }) }));
-  return { status: response.status, result: await response.json(), calls, rpcCalls, clientTokens };
+  return { status: response.status, result: await response.json(), calls, rpcCalls, monitor, clientTokens };
 }
 test("anonymous/courier cannot activate the receiver", async () => {
   for (const opts of [{ auth: false }, { role: "courier" }]) { const r = await invoke(opts); assert.ok([401,403].includes(r.status)); assert.equal(r.calls.length+r.rpcCalls.length,0); }
@@ -72,4 +72,15 @@ test("a successful new version is returned so screens can detect newly committed
 
 test("a new screen requests a complete server snapshot for source issue diagnostics",async()=>{
   const r=await invoke({fullRead:true,recent:true});assert.equal(r.status,200);assert.equal(r.calls.length,1);assert.equal(r.calls[0][2],undefined);assert.equal(r.result.missingAddressCount,0);
+});
+
+test("monitoring records source freshness and import failures without order data", async () => {
+  const stale = await invoke({ stale: true });
+  assert.equal(stale.monitor[0].args.p_outcome, "pc1_atrasada");
+  const failed = await invoke({ rpcError: true });
+  assert.equal(failed.monitor[0].args.p_outcome, "error_base");
+  const successful = await invoke();
+  assert.equal(successful.monitor[0].args.p_outcome, "ok");
+  assert.equal(successful.monitor[0].args.p_imported, 2);
+  assert.deepEqual(Object.keys(successful.monitor[0].args).sort(), ["p_captured_at", "p_imported", "p_located", "p_outcome"]);
 });
