@@ -108,7 +108,7 @@ async function calcularVuelta(pedidos: PedidoConCoordenadas[], apiKey: string) {
 
 async function proponerVueltas(
   pedidos: PedidoConCoordenadas[],
-  courierIds: Array<string | null>,
+  courierIds: string[],
   courierNames: Map<string, string>,
   apiKey: string,
   fixedOrders: Map<string, string>,
