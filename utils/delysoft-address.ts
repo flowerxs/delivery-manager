@@ -99,7 +99,18 @@ function sameStreet(a: string, b: string) {
 export async function locateDelysoftAddress(address: string, call: Call) {
   const expected = delysoftAddressParts(address);
   if (!expected) return null;
-  const search = await call("buscar_direccion_envios", { local: "MISUSHI_MVD", direccion: expected.query }) as {
+  const point = await locateDelysoftQuery(expected, expected.query, call);
+  if (point) return point;
+
+  // The corner can help autocomplete find the door. Apartment numbers and
+  // delivery instructions remain on the ticket and never become search numbers.
+  const corner = address.match(/(?:^|[,;]|\s)esq(?:uina)?\.?\s+([^,;\r\n]{2,100})(?=[,;\r\n]|$)/i)?.[1]?.trim();
+  if (!corner || !/^[\p{L}\d .'-]+$/u.test(corner) || !/\p{L}/u.test(corner)) return null;
+  return locateDelysoftQuery(expected, expected.query.replace(/, Montevideo$/, `, esquina ${corner}, Montevideo`), call);
+}
+
+async function locateDelysoftQuery(expected: NonNullable<ReturnType<typeof delysoftAddressParts>>, query: string, call: Call) {
+  const search = await call("buscar_direccion_envios", { local: "MISUSHI_MVD", direccion: query }) as {
     sesion_id?: string; busqueda_id?: string; sugerencias?: { placeId: string; label: string }[];
   };
   if (!search.sesion_id || !search.busqueda_id || !Array.isArray(search.sugerencias)) return null;

@@ -140,3 +140,25 @@ test("Ghandi ticket matches the official Gandhi address without changing the doo
   }
   assert.equal(await locateDelysoftAddress(ticket, service([official], { ...point, approximate: true }).call), null);
 });
+
+test("the ticket corner helps find the exact door without searching for the apartment", async () => {
+  const ticket = "Rambla Ghandi 183 / 1201, esq. Parva domus";
+  const queries = [];
+  function provider(label) {
+    return async (name, args) => {
+      if (name === "cotizar_direccion_envios") return { direccion: { ...point, label } };
+      queries.push(args.direccion);
+      return {
+        sesion_id: "s", busqueda_id: "b",
+        sugerencias: args.direccion.includes("esquina") ? [{ placeId: "p", label }] : [],
+      };
+    };
+  }
+  assert.ok(await locateDelysoftAddress(ticket, provider("Rambla Gandhi 183, Montevideo")));
+  assert.deepEqual(queries, [
+    "Rambla Gandhi 183, Montevideo",
+    "Rambla Gandhi 183, esquina Parva domus, Montevideo",
+  ]);
+  assert.equal(await locateDelysoftAddress(ticket, provider("Rambla Gandhi 184, Montevideo")), null);
+  assert.equal(await locateDelysoftAddress(ticket, provider("Parva Domus 183, Montevideo")), null);
+});
