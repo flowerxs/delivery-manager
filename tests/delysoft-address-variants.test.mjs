@@ -125,3 +125,18 @@ test("repeated suggestions for the same place are not false ambiguity; changed d
   assert.ok(await locateDelysoftAddress("Gabriel Pereira 3121 apt102",call));assert.equal(quotes,1);
   assert.equal(await locateDelysoftAddress("Gabriel Pereira 3121",service(["Gabriel Pereira 3121"],{...point,label:"Gabriel Pereira 3122"}).call),null);
 });
+
+test("Ghandi ticket matches the official Gandhi address without changing the door", async () => {
+  const ticket = "Rambla Ghandi 183 / 1201, esq. Parva domus";
+  const official = "Rambla Gandhi 183, Montevideo Departamento de Montevideo, Uruguay";
+  const mock = service([official], { ...point, label: official });
+  assert.ok(await locateDelysoftAddress(ticket, mock.call));
+  assert.equal(mock.calls[0].args.direccion, "Rambla Gandhi 183, Montevideo");
+  assert.equal(delysoftAddressParts("Rbla. Ghandi 183")?.query, "Rambla Gandhi 183, Montevideo");
+  assert.equal(delysoftAddressParts("Otra Ghandi 183")?.query, "Otra Ghandi 183, Montevideo");
+  for (const wrong of ["Rambla Gandhi 184, Montevideo", "Rambla Gandhi 183 bis, Montevideo"]) {
+    assert.equal(await locateDelysoftAddress(ticket, service([wrong]).call), null);
+    assert.equal(await locateDelysoftAddress(ticket, service([official], { ...point, label: wrong }).call), null);
+  }
+  assert.equal(await locateDelysoftAddress(ticket, service([official], { ...point, approximate: true }).call), null);
+});

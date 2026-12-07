@@ -5,6 +5,9 @@ const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "
   "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
 // Whole-street aliases from the Misushi guide. Never replace substrings of names.
 const STREET_ALIASES: Record<string, string> = {
+  "rambla ghandi": "Rambla Gandhi", "rbla ghandi": "Rambla Gandhi",
+  "rambla mahatma ghandi": "Rambla Gandhi", "rbla mahatma ghandi": "Rambla Gandhi",
+  "rambla mahatma gandhi": "Rambla Gandhi", "rbla mahatma gandhi": "Rambla Gandhi",
   "18": "Avenida 18 de Julio", "18 julio": "Avenida 18 de Julio", "18 de julio": "Avenida 18 de Julio",
   "8": "Avenida 8 de Octubre", "8 octubre": "Avenida 8 de Octubre", "8 de octubre": "Avenida 8 de Octubre",
   "la herrera": "Avenida Luis Alberto de Herrera", "l a herrera": "Avenida Luis Alberto de Herrera",
