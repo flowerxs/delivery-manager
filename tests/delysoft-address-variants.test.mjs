@@ -79,7 +79,7 @@ test("autocomplete and place details may use different abbreviations of the same
   assert.equal(await locateDelysoftAddress("Paullier 1234 apt102",service(["Dr. J. Paullier 1234"],{...point,label:"Otra Calle 1234"}).call),null);
 });
 test("ambiguous or missing door numbers are never guessed or replaced by the apartment",async()=>{
-  for(const raw of ["Canelones 2370 2380 / 704","Canelones 2370, 2380 / 704","Canelones 2370, puerta 2380","Canelones sin número apt102","Canelones s/n /102","Canelones apt102","Gabriel Pereira","Canelones 0 /102"]){
+  for(const raw of ["Canelones 2370, puerta 2380","Canelones sin número apt102","Canelones s/n /102","Canelones apt102","Gabriel Pereira","Canelones 0 /102"]){
     assert.equal(delysoftAddressParts(raw),null,raw);
     const mock=service(["Canelones 2370"]);assert.equal(await locateDelysoftAddress(raw,mock.call),null,raw);assert.equal(mock.calls.length,0,raw);
   }
@@ -161,4 +161,28 @@ test("the ticket corner helps find the exact door without searching for the apar
   ]);
   assert.equal(await locateDelysoftAddress(ticket, provider("Rambla Gandhi 184, Montevideo")), null);
   assert.equal(await locateDelysoftAddress(ticket, provider("Parva Domus 183, Montevideo")), null);
+});
+
+test("a duplicated Lepanto door is normalized without using the apartment as a door", async () => {
+  const ticket = "Lepanto 1382 1382 / 106, esq. Rivera";
+  const verified = "Lepanto 1382, Montevideo, Uruguay";
+  assert.deepEqual(delysoftAddressParts(ticket), { street: "lepanto", number: "1382", query: "Lepanto 1382, Montevideo" });
+  const mock = service([verified], { ...point, label: verified });
+  assert.ok(await locateDelysoftAddress(ticket, mock.call));
+  assert.equal(mock.calls[0].args.direccion, "Lepanto 1382, Montevideo");
+  for (const raw of ["Lepanto 1382 1382 bis / 106", "Lepanto 1382 1382 1382 / 106"]) {
+    assert.equal(delysoftAddressParts(raw), null, raw);
+  }
+  assert.equal(await locateDelysoftAddress(ticket, service(["Lepanto 106, Montevideo"]).call), null);
+});
+
+test("first door wins over a loose extra number and a unique small street typo can resolve", async () => {
+  for (const ticket of ["Lepamto 1382 1383 / 106, esq. Rivera", "Lepamto 1382, 1383 / 106"]) {
+    const match = service(["Lepanto 1382, Montevideo"], { ...point, label: "Lepanto 1382, Montevideo" });
+    assert.ok(await locateDelysoftAddress(ticket, match.call));
+    assert.equal(match.calls[0].args.direccion, "Lepamto 1382, Montevideo");
+    assert.equal(await locateDelysoftAddress(ticket, service(["Lepanto 1383"]).call), null);
+    assert.equal(await locateDelysoftAddress(ticket, service(["Lepanto 1382", "Leramto 1382"]).call), null);
+    assert.equal(await locateDelysoftAddress(ticket, service(["Lepanto 1382 1383 / 106"]).call), null);
+  }
 });
