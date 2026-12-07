@@ -123,7 +123,7 @@ export default function DashboardOperaciones() {
           "Content-Type": "application/json",
           ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify({ courierIds: cadetesDespacho.filter((c) => (c.vuelta?.cantidad ?? 0) < MAX_TRIP_ORDERS).slice(0, 3).map((cadete) => cadete.id) }),
+        body: JSON.stringify({ courierIds: cadetesDespacho.filter((c) => (c.vuelta?.cantidad ?? 0) < MAX_TRIP_ORDERS).slice(0, 40).map((cadete) => cadete.id) }),
       });
       const result = await response.json() as RespuestaRecomendaciones;
       if (!response.ok) throw new Error(result.error || "No se pudieron calcular las recomendaciones.");
@@ -140,7 +140,7 @@ export default function DashboardOperaciones() {
   }, [cadetesDespacho]);
 
   useEffect(() => {
-    if (cargando || pedidosListos.length < 3 || primerCalculoRef.current) return;
+    if (cargando || pedidosListos.length === 0 || primerCalculoRef.current) return;
     const timer = setTimeout(() => { if (!primerCalculoRef.current) void actualizarRecomendaciones(); }, 0);
     return () => clearTimeout(timer);
   }, [cargando, pedidosListos.length, actualizarRecomendaciones]);
