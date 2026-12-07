@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import OperationalPagination from "./OperationalPagination";
 import { attachOrderDrag, type DragPhase } from "../../utils/map-order-drag";
 import { markKitchenOrderReady } from "../../utils/kitchen-order";
 import { createClient } from "../../utils/supabase/client";
@@ -33,6 +34,7 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
   calculando: boolean; errorCalculo: string; onCalcular: () => void;
   onVer: (pedido: PedidoCocinaMapa) => void; onListo: () => Promise<unknown>;
 }) {
+  const [pagina, setPagina] = useState(0);
   const [abierto, setAbierto] = useState(false);
   const [guardando, setGuardando] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
@@ -41,6 +43,9 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
   const origen = useRef<string | null>(null);
   const recomendadas = new Map((desactualizado ? [] : sugerencias).map((s) => [s.order.id, s]));
   const ordenados = [...pedidos].sort((a, b) => Number(recomendadas.has(b.id)) - Number(recomendadas.has(a.id)));
+  const totalPaginas = Math.max(1, Math.ceil(ordenados.length / 2));
+  const paginaActual = Math.min(pagina, totalPaginas - 1);
+  const visibles = ordenados.slice(paginaActual * 2, paginaActual * 2 + 2);
   async function listo(id: string) {
     if (enviando.current || !pedidos.some((p) => p.id === id)) return;
     enviando.current = true; setGuardando(id); setAviso("");
@@ -73,14 +78,15 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
 
   return <section className="kitchen-panel" aria-label="Recomendación y pedidos en cocina" aria-busy={Boolean(guardando)}>
     <button type="button" className="kitchen-panel-toggle" aria-expanded={abierto} aria-controls="cocina-para-mapa" onClick={() => setAbierto(!abierto)}>
-      <span><strong>RECOMENDACIÓN</strong><small>{pedidos.length} en cocina {recomendadas.size > 0 ? `· ${recomendadas.size} para sumar` : ""}</small></span><span aria-hidden="true">{abierto ? "−" : "+"}</span>
+      <span><strong>Cocina · {pedidos.length}</strong></span><span aria-hidden="true">{abierto ? "−" : "+"}</span>
     </button>
     {abierto && <div id="cocina-para-mapa" className="kitchen-panel-content">
       <div className="kitchen-panel-help"><p>Arrastrá «Listo» al mapa o tocá el botón.</p><button type="button" disabled={calculando || Boolean(guardando)} onClick={onCalcular}>{calculando ? "Buscando…" : "Recomendar"}</button></div>
       {errorCalculo && <p role="alert" className="kitchen-message">{errorCalculo}</p>}
       {desactualizado && <p className="kitchen-message">Hay cambios. Tocá Recomendar para comparar las vueltas.</p>}
       {!pedidos.length && <p className="kitchen-message">No hay pedidos en cocina.</p>}
-      <ul className="kitchen-order-strip">{ordenados.map((p) => {
+      <OperationalPagination label="Páginas de cocina" page={paginaActual} total={totalPaginas} onChange={setPagina} />
+      <ul className="kitchen-order-strip">{visibles.map((p) => {
         const sugerencia = recomendadas.get(p.id);
         const ubicado = Number.isFinite(p.delivery_latitude) && Number.isFinite(p.delivery_longitude);
         return <li key={p.id} className={`kitchen-order-card ${sugerencia ? "is-recommended" : ""}`}>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import OperationalPagination from "../components/OperationalPagination";
 import SectionHeader from "../components/SectionHeader";
 import ConexionDelysoftDemo from "../components/ConexionDelysoftDemo";
 import VerificarDireccionDelysoft from "../components/VerificarDireccionDelysoft";
@@ -110,6 +111,7 @@ export default function Pedidos() {
   const [zonaId, setZonaId] = useState<string | null>(null);
   const [costoEnvio, setCostoEnvio] = useState<number | null>(null);
   const [listaPedidos, setListaPedidos] = useState<Pedido[]>([]);
+  const [pagina, setPagina] = useState(0);
   const [mostrarEliminados, setMostrarEliminados] = useState(false);
   const [rolUsuario, setRolUsuario] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -131,6 +133,10 @@ export default function Pedidos() {
   const pedidosActivos = listaPedidos.filter((pedido) => !pedido.eliminado);
   const pedidosEliminados = listaPedidos.filter((pedido) => pedido.eliminado);
   const pedidosVisibles = mostrarEliminados ? pedidosEliminados : pedidosActivos;
+  const porPagina = 4;
+  const totalPaginas = Math.max(1, Math.ceil(pedidosVisibles.length / porPagina));
+  const paginaActual = Math.min(pagina, totalPaginas - 1);
+  const pedidosEnPagina = pedidosVisibles.slice(paginaActual * porPagina, (paginaActual + 1) * porPagina);
   const totalPedidos = pedidosActivos.length;
   const pedidosEnPreparacion = pedidosActivos.filter(
     (pedido) => pedido.estado === "Preparando",
@@ -659,12 +665,13 @@ export default function Pedidos() {
 
       <section className="orders-panel rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-3 sm:p-6">
         <div className="mb-4 sm:mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold sm:text-xl">{mostrarEliminados ? "Pedidos eliminados" : "Listado de pedidos"}</h2>{puedeGestionarPedidos && <button type="button" onClick={() => setMostrarEliminados(!mostrarEliminados)} className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold">{mostrarEliminados ? "Ver pedidos activos" : `Eliminados (${pedidosEliminados.length})`}</button>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold sm:text-xl">{mostrarEliminados ? "Pedidos eliminados" : "Listado de pedidos"}</h2>{puedeGestionarPedidos && <button type="button" onClick={() => { setPagina(0); setMostrarEliminados(!mostrarEliminados); }} className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold">{mostrarEliminados ? "Ver pedidos activos" : `Eliminados (${pedidosEliminados.length})`}</button>}</div>
           <p className="mt-1 text-sm text-[#765E73] sm:text-sm">
             Pedidos compartidos entre los dispositivos del equipo.
           </p>
         </div>
 
+        <OperationalPagination label="Páginas de pedidos" page={paginaActual} total={totalPaginas} onChange={setPagina} />
         <div className="orders-list grid grid-cols-1 gap-4 md:grid-cols-2 sm:flex sm:flex-col sm:gap-4">
           {mensajeError && (
             <p role="alert" className="col-span-full rounded-lg border border-red-900 bg-red-950/50 p-3 text-xs text-red-200 sm:p-4 sm:text-sm">
@@ -675,7 +682,7 @@ export default function Pedidos() {
           {!cargando && pedidosVisibles.length === 0 && !mensajeError && (
             <p className="col-span-full text-xs text-[#765E73] sm:text-sm">{mostrarEliminados ? "No hay pedidos eliminados." : "Todavía no hay pedidos registrados."}</p>
           )}
-          {pedidosVisibles.map((pedido) => (
+          {pedidosEnPagina.map((pedido) => (
             <div
               key={pedido.id}
               className="order-row flex min-w-0 flex-col items-start justify-between gap-2 rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-2.5 sm:flex-row sm:items-center sm:gap-4 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:px-0 sm:pb-4 sm:last:border-0"
@@ -688,7 +695,7 @@ export default function Pedidos() {
                 <p className="mt-1 text-sm font-medium leading-tight text-[#3A0F3D] sm:text-sm">
                   {pedido.retira ? "Retira en el local · Sin envío" : `Envío: ${pedido.costoEnvio === null ? "sin cotización" : `$U ${pedido.costoEnvio.toLocaleString("es-UY")}`}`}
                 </p>
-                <p className="mt-1 text-sm text-[#8A7788] sm:text-xs">
+                <p className="order-row-time mt-1 text-sm text-[#8A7788] sm:text-xs">
                   Ingresado a las {pedido.hora}
                 </p>
               </div>
