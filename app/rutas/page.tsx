@@ -315,7 +315,7 @@ export default function Rutas() {
   }, [firmaCadetes]);
 
   useEffect(() => {
-    if (!esOperaciones || cargando || pedidosListos.length < 3 || primerCalculoRef.current) return;
+    if (!esOperaciones || cargando || pedidosListos.length === 0 || primerCalculoRef.current) return;
     const timer = setTimeout(() => { if (!primerCalculoRef.current) void optimizarVuelta(); }, 0);
     return () => clearTimeout(timer);
   }, [esOperaciones, cargando, pedidosListos.length, optimizarVuelta]);

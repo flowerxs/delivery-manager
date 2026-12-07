@@ -140,7 +140,7 @@ export default function DashboardOperaciones() {
   }, [cadetesDespacho]);
 
   useEffect(() => {
-    if (cargando || pedidosListos.length < 3 || primerCalculoRef.current) return;
+    if (cargando || pedidosListos.length === 0 || primerCalculoRef.current) return;
     const timer = setTimeout(() => { if (!primerCalculoRef.current) void actualizarRecomendaciones(); }, 0);
     return () => clearTimeout(timer);
   }, [cargando, pedidosListos.length, actualizarRecomendaciones]);
