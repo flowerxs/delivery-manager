@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
 import CerrarVuelta from "../components/CerrarVuelta";
 import IniciarTurnoCadete from "../components/IniciarTurnoCadete";
+import EditarPerfilCadete from "../components/EditarPerfilCadete";
 import { createClient } from "../../utils/supabase/client";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 
@@ -199,6 +200,7 @@ export default function CadetesPage() {
                     </span>
                   </div>
 
+                  <EditarPerfilCadete cadeteId={cadete.id} nombre={cadete.full_name} onGuardado={cargarDatos} />
                   {rutasCadete.map((ruta) => <div key={ruta.id} className="mt-4 rounded-2xl border border-[#B794F4]/50 bg-white p-3 sm:p-4"><p className="text-sm font-semibold">Vuelta actual · {ruta.route_orders.length} pedidos</p><CerrarVuelta rutaId={ruta.id} cadete={cadete.full_name || "Cadete"} pendientes={ruta.route_orders.filter((pedido) => pedido.orders?.status !== "delivered").length} pedidosIds={ruta.route_orders.map((pedido) => pedido.order_id)} onCambio={cargarDatos} /></div>)}
                   {turno ? (
                     <>
