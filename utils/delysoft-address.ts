@@ -51,6 +51,9 @@ export function delysoftAddressParts(value: string) {
     let tail = cleaned.slice(index + match[0].length);
     const bis = tail.match(/^\s*[-(]?\s*bis\.?\s*\)?(?=\s|\/|,|;|·|$|(?:apto|apt)\.?\d)/i);
     if (bis) tail = tail.slice(bis[0].length);
+    // Some tickets repeat the same door before the apartment separator.
+    const repeatedDoor = !bis && tail.match(/^\s+(\d{1,5})(?=$|[\s/,;·])/);
+    if (repeatedDoor && repeatedDoor[1] === match[0]) tail = tail.slice(repeatedDoor[0].length);
     const remainder = tail.replace(/^[\s,;·.-]+/, "");
     const apartment = /^(?:\/|#\s*\S|\(?\s*(?:apartamentos?|apartment|apart|departamento|depto|dpto|dto|unidad|unit|aptos?|apt|ap|piso|local|interior|torre|bloque|block)\.?(?=$|\s|[:#º°-]|\d|[a-z](?:\d|$)))/i.test(remainder);
     const instructions = /^(?:entre|esq(?:uina)?\.?|casi|piso|torre|bloque|block|casa|fondo|frente|port[oó]n|Montevideo|Uruguay|Departamento)\b/i.test(remainder);

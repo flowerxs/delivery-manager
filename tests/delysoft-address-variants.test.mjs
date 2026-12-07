@@ -162,3 +162,16 @@ test("the ticket corner helps find the exact door without searching for the apar
   assert.equal(await locateDelysoftAddress(ticket, provider("Rambla Gandhi 184, Montevideo")), null);
   assert.equal(await locateDelysoftAddress(ticket, provider("Parva Domus 183, Montevideo")), null);
 });
+
+test("a duplicated Lepanto door is normalized without using the apartment as a door", async () => {
+  const ticket = "Lepanto 1382 1382 / 106, esq. Rivera";
+  const verified = "Lepanto 1382, Montevideo, Uruguay";
+  assert.deepEqual(delysoftAddressParts(ticket), { street: "lepanto", number: "1382", query: "Lepanto 1382, Montevideo" });
+  const mock = service([verified], { ...point, label: verified });
+  assert.ok(await locateDelysoftAddress(ticket, mock.call));
+  assert.equal(mock.calls[0].args.direccion, "Lepanto 1382, Montevideo");
+  for (const raw of ["Lepanto 1382 1383 / 106", "Lepanto 1382 1382 bis / 106", "Lepanto 1382 1382 1382 / 106"]) {
+    assert.equal(delysoftAddressParts(raw), null, raw);
+  }
+  assert.equal(await locateDelysoftAddress(ticket, service(["Lepanto 106, Montevideo"]).call), null);
+});
