@@ -39,8 +39,7 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
       {status.enabled && <span className="text-xs text-[#765E73]">{status.error ? "Reintentando la recepción automáticamente" : "Recepción automática con esta app abierta"}</span>}
     </div>
     {status.error && <p role="alert" className="mx-auto mt-1 max-w-7xl">{status.error}</p>}
-    {(!!status.missingAddressCount || !!status.needsReview) && <div className="delysoft-issues mx-auto max-w-7xl">
-      {!!status.missingAddressCount && <details className="delysoft-issue"><summary>⚠ {status.missingAddressCount} sin dirección<span>Ver detalle</span></summary><p role="alert">Sin dirección en la conexión: {status.missingAddressNumbers?.map(n => `#${n}`).join(", ")}{status.missingAddressCount > (status.missingAddressNumbers?.length ?? 0) ? ` y ${status.missingAddressCount - (status.missingAddressNumbers?.length ?? 0)} más` : ""}. Comprobá si son para reparto antes de cargarlos. La conexión no permite ubicarlos automáticamente.</p></details>}
+    {!!status.needsReview && <div className="delysoft-issues mx-auto max-w-7xl">
       {!!status.needsReview && <details className="delysoft-issue"><summary>⚠ {status.needsReview} para revisar<span>Ver detalle</span></summary><p role="alert">Revisá en Delysoft {status.reviewNumbers?.length ? status.reviewNumbers.map(n => `#${n}`).join(", ") : `${status.needsReview} pedido(s)`}: cambiaron después de asignarlos. La vuelta y sus cobros se conservan hasta que el local decida.</p></details>}
     </div>}
   </div>;
