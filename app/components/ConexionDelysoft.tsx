@@ -36,7 +36,7 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
   return <div className="delysoft-statusbar border-b border-[#E8DCE7] bg-[#FAF7F1] px-4 py-2 text-sm text-[#3A0F3D]">
     <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-5 gap-y-1">
       <p role="status">{status.error ? status.code === "PC1_STALE" ? `⚠ PC1 sin lectura reciente${time ? ` · última captura ${time}` : ""}` : "⚠ Delysoft: conexión interrumpida" : status.enabled ? `● Delysoft conectado${time ? ` · ${status.idle ? "sin cambios desde" : "lectura"} ${time}` : ""} · sin PedidosYa` : status.message}</p>
-      {status.enabled && <span className="text-xs text-[#765E73]">{status.error ? "Reintentando la recepción automáticamente" : "Recepción automática con esta app abierta"}</span>}
+      {status.enabled && <span className={status.error ? "text-xs text-[#765E73]" : "tablet-support-copy text-xs text-[#765E73]"}>{status.error ? "Reintentando la recepción automáticamente" : "Recepción automática con esta app abierta"}</span>}
     </div>
     {status.error && <p role="alert" className="mx-auto mt-1 max-w-7xl">{status.error}</p>}
     {(!!status.missingAddressCount || !!status.needsReview) && <div className="delysoft-issues mx-auto max-w-7xl">
