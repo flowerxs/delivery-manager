@@ -95,6 +95,12 @@ function sameStreet(a: string, b: string) {
   return anchors > 0;
 }
 
+export function sameDelysoftDoor(query: string, label: string) {
+  const expected = delysoftAddressParts(query);
+  const actual = delysoftAddressParts(label);
+  return Boolean(expected && actual && expected.number === actual.number && sameStreet(expected.street, actual.street));
+}
+
 /** Prefer the closest street match, then provider order, requiring exact door and valid coverage. */
 export async function locateDelysoftAddress(address: string, call: Call) {
   const expected = delysoftAddressParts(address);
