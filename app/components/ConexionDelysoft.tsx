@@ -3,7 +3,7 @@
 import { publishDelysoftReview, emptyDelysoftReview } from "../../utils/delysoft-review";
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
-import { registerManualRefresh } from "../../utils/supabase/manual-refresh";
+import { registerManualRefresh, REPORTED_REFRESH_FAILURE } from "../../utils/supabase/manual-refresh";
 
 import { startDelysoftReceiver, type DelysoftStatus } from "../../utils/delysoft-receiver";
 
@@ -26,7 +26,7 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
     });
     if (channel) channel.onmessage = event => { if (event.data === "changed") announce(); };
     reintentar.current = receiver.refresh;
-    const unregister = registerManualRefresh(receiver.refresh, true);
+    const unregister = registerManualRefresh(async () => (await receiver.refresh()) ? true : REPORTED_REFRESH_FAILURE, true);
     document.addEventListener("visibilitychange", receiver.resume);
     window.addEventListener("online", receiver.resume);
     return () => {
@@ -56,10 +56,17 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
 
   const time = status.capturedAt ? new Date(status.capturedAt).toLocaleTimeString("es-UY", { timeZone: "America/Montevideo", hour: "2-digit", minute: "2-digit" }) : null;
   if (!status.error && !status.paused) return null;
-  return <div className="delysoft-statusbar border-b border-[#E8DCE7] px-4 py-2 text-sm">
-    {status.error && <div className="mx-auto mt-1 flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FDEAE5] px-3 py-2">
-      <p role="alert">{status.error}{time && status.code !== "PC1_STALE" ? ` · Última captura ${time}` : ""}{ultimaConsulta ? ` · Última consulta exitosa ${ultimaConsulta}` : ""}</p>
-      {!status.paused && <button type="button" className="min-h-11 rounded-lg border border-[#3A0F3D] px-3 font-semibold" disabled={reintentando} onClick={() => void intentarRecepcion()}>{reintentando ? "Consultando…" : "Reintentar"}</button>}
-    </div>}
-  </div>;
+  return <section className="delysoft-statusbar px-4 py-2 text-sm" aria-label="Recepción de pedidos">
+    <div className="delysoft-reception-alert mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p role="alert" className="font-bold">{status.paused ? "Recepción de Delysoft pausada" : "No entran pedidos nuevos de Delysoft"}</p>
+        <p>{ultimaConsulta ? `Última consulta exitosa ${ultimaConsulta}.` : "Los pedidos guardados siguen disponibles."}</p>
+        {status.error && <details className="mt-1">
+          <summary className="w-fit cursor-pointer underline underline-offset-2">Ver detalle</summary>
+          <p className="mt-1 break-words">{status.error}{time && status.code !== "PC1_STALE" ? ` · Última captura ${time}` : ""}</p>
+        </details>}
+      </div>
+      {!status.paused && <button type="button" className="min-h-11 shrink-0 rounded-lg border px-3 font-semibold" disabled={reintentando} onClick={() => void intentarRecepcion()}>{reintentando ? "Consultando…" : "Reintentar"}</button>}
+    </div>
+  </section>;
 }

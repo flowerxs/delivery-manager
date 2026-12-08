@@ -13,9 +13,12 @@ function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delysoft devolvió datos no válidos.");
   return value as Record<string, unknown>;
 }
-function integer(value: unknown) {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw new Error("Delysoft devolvió un identificador no válido.");
-  return value;
+function integer(value: unknown, field: string) {
+  const number = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) {
+    throw new Error(`Delysoft devolvió un identificador no válido (${field}).`);
+  }
+  return number;
 }
 function amount(value: unknown) {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Delysoft devolvió un importe no válido.");
@@ -31,7 +34,7 @@ function flag(value: unknown) {
   if (typeof value !== "boolean") throw new Error("Delysoft devolvió un estado no válido.");
   return value;
 }
-export function parseDelysoftDemo(value: unknown): DelysoftDemoPage {
+export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): DelysoftDemoPage {
   const page = record(value);
   if (page.local !== "MISUSHI_MVD" || page.modo !== "demo" || page.fuente !== "delysoft_pc1") {
     throw new Error("La respuesta no corresponde a la demo de Misushi Montevideo.");
@@ -45,16 +48,16 @@ export function parseDelysoftDemo(value: unknown): DelysoftDemoPage {
   if (!Array.isArray(rawOrders) || rawOrders.length > 50) throw new Error("Delysoft devolvió una lista no válida.");
   const orders = rawOrders.map((value): DelysoftDemoOrder => {
     const order = record(value);
-    const movements = order.movimientos ?? [];
+    const movements = incluirMovimientos ? order.movimientos ?? [] : [];
     if (!Array.isArray(movements) || movements.length > 200) throw new Error("Delysoft devolvió movimientos no válidos.");
     return {
-      id: String(integer(order.id)), number: integer(order.numero), revision: integer(order.revision),
+      id: String(integer(order.id, "pedido.id")), number: integer(order.numero, "pedido.numero"), revision: integer(order.revision, "pedido.revision"),
       total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
       customer: text(order.cliente, 200), phone: text(order.celular, 80) ?? text(order.telefono, 80),
       cancelled: flag(order.cancelado), returned: flag(order.devuelto), creditNote: flag(order.nota_credito),
       movements: movements.map((value): DelysoftMovement => {
         const movement = record(value);
-        return { id: String(integer(movement.id)), revision: integer(movement.revision), total: amount(movement.total), creditNote: flag(movement.nota_credito), date: text(movement.fecha_local, 50) };
+        return { id: String(integer(movement.id, "movimiento.id")), revision: integer(movement.revision, "movimiento.revision"), total: amount(movement.total), creditNote: flag(movement.nota_credito), date: text(movement.fecha_local, 50) };
       }),
     };
   });

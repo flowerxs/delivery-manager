@@ -494,3 +494,16 @@ html[data-theme="dark"] .kitchen-order-card.is-recommended { border-color: #B794
 @media (min-width: 640px) {
   .service-next { grid-template-columns: minmax(0, 1fr) minmax(180px, 36%); }
 }
+
+.delysoft-reception-alert {
+  background: #fce9e4;
+  color: #442026;
+  border: 1px solid #d5918b;
+}
+.delysoft-reception-alert button { border-color: currentColor; }
+html[data-theme="dark"] .delysoft-reception-alert,
+html[data-theme="dark"] .delysoft-reception-alert button {
+  background: #44262c;
+  color: #fff1ee;
+  border-color: #ba7d79;
+}

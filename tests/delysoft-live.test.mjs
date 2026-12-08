@@ -143,3 +143,18 @@ test("rejects another door and street; checks coverage for multiple precise cand
   assert.equal(await locateDelysoftAddress("Urquiza 3031",call),null);
   assert.equal(quoted,3);
 });
+
+test("live receipt accepts numeric strings and ignores unused movement identifiers", async () => {
+  const p = page();
+  const order = p.pedidos[0];
+  order.id = String(order.id);
+  order.numero = String(order.numero);
+  order.revision = String(order.revision);
+  order.movimientos = [{id: 0}];
+  const result = await readDelysoftLive(async () => p, "2026-12-04");
+  assert.equal(result.orders[0].id, order.id);
+  assert.equal(result.orders[0].number, Number(order.numero));
+  assert.deepEqual(result.orders[0].movements, []);
+  p.pedidos[0].id = "invalid";
+  await assert.rejects(readDelysoftLive(async () => p, "2026-12-04"), /pedido\.id/);
+});

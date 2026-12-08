@@ -58,7 +58,7 @@ async function readSnapshot(call: Call, day: string, since?: string): Promise<Li
       throw new ReadingUnavailable();
     }
     if (raw.modo !== "vivo") throw new Error("PC1 todavía no ofrece una lectura disponible.");
-    const page = parseDelysoftDemo({ ...raw, modo: "demo" });
+    const page = parseDelysoftDemo({ ...raw, modo: "demo" }, false);
     if (!page.capturedAt || !Number.isFinite(Date.parse(page.capturedAt))) throw new Error("Falta la fecha de lectura de PC1.");
     if (version && (page.version !== version || page.capturedAt !== capturedAt)) throw new SnapshotChanged();
     version = page.version; capturedAt = page.capturedAt;
