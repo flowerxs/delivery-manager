@@ -85,10 +85,10 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
     </button>}
     {(servicio || abierto) && <div id="cocina-para-mapa" className="kitchen-panel-content">
       <div className="kitchen-panel-help"><p>Tocá la tarjeta o arrastrala al mapa para marcar el pedido listo.</p><button type="button" disabled={calculando || Boolean(guardando)} onClick={onCalcular}>{calculando ? "Buscando…" : "Recomendar"}</button></div>
-      {errorCalculo && <p role="alert" className="kitchen-message">{errorCalculo}</p>}
-      {desactualizado && <p className="kitchen-message">{servicio ? "Hay cambios. Tocá Reorganizar vueltas para comparar." : "Hay cambios. Tocá Recomendar para comparar las vueltas."}</p>}
-      {!pedidos.length && <p className="kitchen-message">No hay pedidos en cocina.</p>}
-      <OperationalPagination label="Páginas de cocina" page={paginaActual} total={totalPaginas} onChange={setPagina} />
+      {!servicio && errorCalculo && <p role="alert" className="kitchen-message">{errorCalculo}</p>}
+      {!servicio && desactualizado && <p className="kitchen-message">Hay cambios. Tocá Recomendar para comparar las vueltas.</p>}
+      {!servicio && !pedidos.length && <p className="kitchen-message">No hay pedidos en cocina.</p>}
+      <OperationalPagination alwaysShow={servicio} label="Páginas de cocina" page={paginaActual} total={totalPaginas} onChange={setPagina} />
       <ul className="kitchen-order-strip">{visibles.map((p) => {
         const sugerencia = recomendadas.get(p.id);
         const ubicado = Number.isFinite(p.delivery_latitude) && Number.isFinite(p.delivery_longitude);
@@ -98,11 +98,11 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
         </span>;
         return <li key={p.id} className={`kitchen-order-card kitchen-order-card-actionable ${sugerencia ? "is-recommended" : ""}`}>
           <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)}>{datos}{!ubicado && <small className="block">Ubicación pendiente</small>}</TarjetaLista>
-          {guardando === p.id && <span role="status" className="kitchen-message">Marcando listo…</span>}
+          {!servicio && guardando === p.id && <span role="status" className="kitchen-message">Marcando listo…</span>}
         </li>;
       })}</ul>
     </div>}
-    {aviso && <p role="status" className="kitchen-message">{aviso}</p>}
+    {servicio ? <p className="service-kitchen-status" role={errorCalculo ? "alert" : "status"} title={errorCalculo || aviso}>{guardando ? "Marcando pedido listo…" : errorCalculo || aviso || (desactualizado ? "Hay cambios. Podés reorganizar las vueltas." : !pedidos.length ? "No hay pedidos en cocina." : "")}</p> : aviso && <p role="status" className="kitchen-message">{aviso}</p>}
     {arrastre && <div className="kitchen-drag-preview" aria-hidden="true" style={{ left: Math.max(8, Math.min(arrastre.x + 14, window.innerWidth - 210)), top: Math.max(8, Math.min(arrastre.y + 14, window.innerHeight - 70)) }}>{arrastre.sobreMapa ? "Soltá para marcar listo" : "Llevá el pedido al mapa"}</div>}
   </section>;
 }

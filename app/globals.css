@@ -574,3 +574,23 @@ html[data-theme="dark"] .service-mode.is-active { background: #241A29; color: #F
 }
 
 .service-mode.is-active .kitchen-order-strip { display: flex; overflow-x: auto; }
+
+/* Reserve the kitchen slots so pages, long addresses and notices never move the panel. */
+.service-mode.is-active .service-mode-content { overflow: hidden; }
+.service-mode.is-active .kitchen-panel { display: grid; grid-template-rows: 32px minmax(0, 1fr) 36px; flex: 0 0 260px; height: 260px; min-height: 260px; max-height: 260px; overflow: hidden; overscroll-behavior: none; }
+.service-mode.is-active .service-kitchen-heading { padding: 4px 10px; }
+.service-mode.is-active .kitchen-panel-content { display: grid; grid-template-rows: 44px minmax(0, 1fr); gap: 6px; min-height: 0; padding: 0 8px 6px; overflow: hidden; }
+.service-mode.is-active .kitchen-panel-content > .operational-pagination { grid-row: 1; min-height: 44px; margin: 0; font-size: 12px; }
+.service-mode.is-active .kitchen-order-strip { grid-row: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-height: 0; padding: 0; overflow: hidden; }
+.service-mode.is-active .kitchen-order-card { height: 100%; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
+.service-mode.is-active .kitchen-card-action { display: grid; grid-template-rows: minmax(0, 1fr) 44px; gap: 4px; min-height: 0; height: 100%; padding: 8px; }
+.service-mode.is-active .kitchen-order-info { min-height: 0; overflow: hidden; }
+.service-mode.is-active .kitchen-order-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-mode.is-active .kitchen-order-info small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 15px; }
+.service-mode.is-active .kitchen-ready-button { min-height: 44px; margin: 0; }
+.service-mode.is-active .kitchen-card-action:has(> small) { grid-template-rows: minmax(0, 1fr) 16px 44px; }
+.service-mode.is-active .kitchen-card-action > small { display: block; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-mode.is-active .service-kitchen-status { height: 36px; margin: 0; padding: 3px 10px; overflow: hidden; font-size: 12px; line-height: 15px; }
+@media (max-width: 639px) {
+  .service-mode.is-active .kitchen-panel { flex-basis: 240px; height: 240px; min-height: 240px; max-height: 240px; }
+}

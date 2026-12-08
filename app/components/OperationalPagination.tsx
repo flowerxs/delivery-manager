@@ -1,12 +1,13 @@
 "use client";
 
-export default function OperationalPagination({ label, page, total, onChange }: {
+export default function OperationalPagination({ label, page, total, onChange, alwaysShow = false }: {
+  alwaysShow?: boolean;
   label: string;
   page: number;
   total: number;
   onChange: (page: number) => void;
 }) {
-  if (total <= 1) return null;
+  if (total <= 1 && !alwaysShow) return null;
 
   return (
     <nav className="operational-pagination" aria-label={label}>
