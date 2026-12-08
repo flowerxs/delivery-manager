@@ -5,13 +5,13 @@ import ts from "typescript";
 import { delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../utils/delysoft-address.ts";
 
 const code=ts.transpileModule(await readFile(new URL('../app/api/misushi-address/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-function api({authorized=true,covered=true}={}){
+function api({authorized=true,covered=true,quoteUnavailable=false}={}){
   const calls=[];const exports={};
   new Function("require","exports",code)((path)=>{
     if(path.endsWith("supabase/server"))return {createClient:async()=>({auth:{getClaims:async()=>({data:authorized?{claims:{sub:"staff"}}:null})}})};
     if(path.endsWith("supabase/jwks"))return {SUPABASE_JWKS:{}};
     if(path.endsWith("delysoft-address"))return {delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor};
-    if(path.endsWith("misushi-mcp"))return {callMisushiTool:async(name,args)=>{calls.push({name,args});return name==="buscar_direccion_envios"?{sesion_id:"s",busqueda_id:"b",sugerencias:[{placeId:"p",label:"Gabriel Pereira 3121"}]}:{direccion:{label:"Gabriel Pereira 3121",latitude:-34.91,longitude:-56.16,approximate:false,quoteable:covered,zone:covered?{id:"z",name:"Zona",fee:95}:null}};}};
+    if(path.endsWith("misushi-mcp"))return {callMisushiTool:async(name,args)=>{calls.push({name,args});if (quoteUnavailable && name==="cotizar_direccion_envios") throw new Error("Proveedor no disponible");return name==="buscar_direccion_envios"?{sesion_id:"s",busqueda_id:"b",sugerencias:[{placeId:"p",label:"Gabriel Pereira 3121"}]}:{direccion:{label:"Gabriel Pereira 3121",latitude:-34.91,longitude:-56.16,approximate:false,quoteable:covered,zone:covered?{id:"z",name:"Zona",fee:95}:null}};}};
     throw Error(path);
   },exports);
   return {calls,post:(body)=>exports.POST(new Request('https://app.invalid/api/misushi-address',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}))};
@@ -39,4 +39,11 @@ test("manual verification rejects another door, a BIS mismatch, or another stree
   }
   assert.equal((await a.post({ ...quote, expectedQuery: "Gabriel Pereira 3121 apt102" })).status, 200);
   assert.equal((await a.post({ ...quote, expectedQuery: 3121 })).status, 400);
+});
+
+test("an unavailable quote explains that coverage and fee could not be confirmed", async () => {
+  const a = api({ quoteUnavailable: true });
+  const response = await a.post({ action: "quote", sessionId: "s", searchId: "b", placeId: "p" });
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /cobertura y la tarifa/);
 });

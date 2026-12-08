@@ -26,6 +26,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   vistaServicio?: boolean;
 }) {
   const [seleccion, setSeleccion] = useState<string[]>([]);
+  const [pedidoManualId, setPedidoManualId] = useState<string | null>(null);
   const [grupoRapido, setGrupoRapido] = useState<string | null>(null);
   const [cadeteRapido, setCadeteRapido] = useState("");
   const [mapaAbierto, setMapaAbierto] = useState(false);
@@ -53,9 +54,10 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   const listas = grupos.filter(grupo => grupo.stops.some(p => pedidosPorId.has(p.id)));
   const claveGrupo = (grupo: PropuestaMapa) => grupo.stops.map(p => p.id).join("|");
   const salida = listas.find(grupo => claveGrupo(grupo) === grupoRapido) ?? listas[0];
-  const idsSalida = salida?.stops.filter(p => pedidosPorId.has(p.id)).map(p => p.id) ?? [];
+  const pedidoManual = pedidoManualId ? pedidosPorId.get(pedidoManualId) : undefined;
+  const idsSalida = pedidoManual ? [pedidoManual.id] : salida?.stops.filter(p => pedidosPorId.has(p.id)).map(p => p.id) ?? [];
   const libres = cadetes.filter(c => !c.vuelta);
-  const cadeteSalida = libres.find(c => c.id === cadeteRapido) ?? (cadeteRapido ? undefined : libres.find(c => c.id === salida?.courierId));
+  const cadeteSalida = libres.find(c => c.id === cadeteRapido) ?? (cadeteRapido || pedidoManual ? undefined : libres.find(c => c.id === salida?.courierId));
   const sinDireccion = pedidos.filter(p => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude));
   const esperando = pedidos.filter((p) => !gruposPorPedido.has(p.id)).length;
   const elegidos = seleccion.flatMap((id) => { const pedido = pedidosPorId.get(id); return pedido ? [pedido] : []; });
@@ -116,7 +118,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
         throw new Error(error.message);
       }
       confirmado = true;
-      setSeleccion([]); setCadeteId(""); setGrupoRapido(null); setCadeteRapido("");
+      setSeleccion([]); setCadeteId(""); setGrupoRapido(null); setCadeteRapido(""); setPedidoManualId(null);
       setAviso({ tipo: "success", texto: `${cadete.vuelta ? "Pedidos sumados a la vuelta de" : "Vuelta asignada a"} ${cadete.full_name || "cadete"} · ${pedidosIds.length} ${pedidosIds.length === 1 ? "pedido" : "pedidos"}` });
       const actualizado = await onAsignado();
       if (actualizado === false) setAviso({ tipo: "info", texto: "Vuelta asignada. Tocá Actualizar para ver los datos nuevos." });
@@ -126,7 +128,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     } finally { enviando.current = false; setOcupado(false); }
   }
   function proponerAsignacion(destino: string, pedidosIds: string[]) {
-    if (olderOrdersLeftBehind(pedidos, pedidosIds).length) {
+    if (pedidosIds.some(id => sinDireccion.some(p => p.id === id)) || olderOrdersLeftBehind(pedidos, pedidosIds).length) {
       setConfirmacion({ courierId: destino, ids: pedidosIds });
       return;
     }
@@ -200,10 +202,10 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   return <section className={vistaServicio ? "dispatch dispatch-service" : "dispatch"} aria-label="Despacho de pedidos" aria-busy={ocupado} data-dragging={Boolean(arrastre)}>
     {vistaServicio && <div className="service-next">
       <div className="service-next-summary">
-        <h2>Próxima salida</h2>
-        {salida ? <>
+        <h2>{pedidoManual ? "Salida manual" : "Próxima salida"}</h2>
+        {pedidoManual || salida ? <>
           <div className="service-order-numbers">{idsSalida.map(id => <strong key={id}>#{String(pedidosPorId.get(id)!.order_number).padStart(3, "0")}</strong>)}</div>
-          {typeof salida.durationSeconds === "number" && <p>{Math.ceil(salida.durationSeconds / 60)} min estimados hasta volver</p>}
+          {pedidoManual ? <><p>{pedidoManual.delivery_address} · Ubicación y tarifa pendientes de verificar</p><button type="button" className="dispatch-list-toggle" onClick={() => { setPedidoManualId(null); setCadeteRapido(""); }}>Volver a Próxima salida</button></> : typeof salida?.durationSeconds === "number" && <p>{Math.ceil(salida.durationSeconds / 60)} min estimados hasta volver</p>}
         </> : <p>{calculando ? "Armando vueltas…" : pedidos.length ? "Sin vuelta preparada" : "Esperando pedidos listos"}</p>}
         {errorCalculo && <p role="alert">{errorCalculo}</p>}
         {pedidos.length > 0 && onCalcular && (!salida || planDesactualizado) && <button className="dispatch-list-toggle" type="button" onClick={onCalcular} disabled={calculando || ocupado}>Organizar vueltas</button>}
@@ -223,12 +225,12 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     {vistaServicio && listas.length > 1 && <details className="service-section">
       <summary>Preparadas · {listas.length - 1}</summary>
       <div className="dispatch-trip-legend">{listas.filter(grupo => grupo !== salida).map(grupo => <button type="button" key={grupo.label} disabled={ocupado}
-        onClick={() => { setGrupoRapido(claveGrupo(grupo)); setCadeteRapido(""); setAviso(null); }}>
+        onClick={() => { setGrupoRapido(claveGrupo(grupo)); setPedidoManualId(null); setCadeteRapido(""); setAviso(null); }}>
         <strong>{grupo.label}</strong><small>{grupo.stops.filter(p => pedidosPorId.has(p.id)).map(p => `#${pedidosPorId.get(p.id)!.order_number}`).join(" · ")}</small>
       </button>)}</div>
     </details>}
     {vistaServicio && sinDireccion.length > 0 && <ul className="service-order-review" aria-label="Pedidos para revisar">
-      {sinDireccion.map(p => <li key={p.id}><strong>#{String(p.order_number).padStart(3, "0")}</strong><VerificarDireccionDelysoft id={p.id} address={p.delivery_address} number={String(p.order_number)} /></li>)}
+      {sinDireccion.map(p => <li key={p.id}><strong>#{String(p.order_number).padStart(3, "0")}</strong><VerificarDireccionDelysoft id={p.id} address={p.delivery_address} number={String(p.order_number)} /><button type="button" className="dispatch-list-toggle" disabled={ocupado || !p.delivery_address.trim()} onClick={() => { setPedidoManualId(p.id); setCadeteRapido(""); setAviso(null); }}>Preparar manualmente</button></li>)}
     </ul>}
     {vistaServicio ? <details className="service-section" onToggle={event => setMapaAbierto(event.currentTarget.open)}>
       <summary>Mapa y asignación manual</summary>
@@ -239,6 +241,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     <span className="sr-only" role="status">{arrastre ? `${arrastre.cantidad} pedidos. Soltá sobre un cadete disponible o presioná Escape para cancelar.` : ""}</span>
     <dialog ref={dialogo} onCancel={() => setConfirmacion(null)} aria-labelledby={tituloConfirmacion} className="dispatch-dialog">
       <span className="dispatch-dialog-icon"><DispatchIcon name="map" /></span><h3 id={tituloConfirmacion}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "¿Sumar a esta vuelta?" : "¿Asignar con este recorrido?"}</h3><p>{!isFeasibleTrip((confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)) ? `La vuelta tendrá ${(confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)} pedidos; el máximo recomendado es 4. Podés confirmarla como excepción.` : cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Se agregan al final del recorrido actual y pueden sumar desvíos." : "La selección cambia la recomendación y puede sumar desvíos."}</p>
+      {confirmacion?.ids.some(id => sinDireccion.some(p => p.id === id)) && <p className="dispatch-warning">Confirmá la dirección con la comanda antes de enviar. La tarifa queda pendiente y el pedido no se puede optimizar en el mapa.</p>}
       {antiguosEnConfirmacion.length > 0 && <p className="dispatch-warning">Vas a dejar {antiguosEnConfirmacion.length} {antiguosEnConfirmacion.length === 1 ? "pedido más antiguo" : "pedidos más antiguos"} esperando. Revisá la selección antes de confirmar.</p>}
       <div className="dispatch-dialog-summary"><DispatchIcon name="rider" /><strong>{cadetes.find((c) => c.id === confirmacion?.courierId)?.full_name || "Cadete"}</strong><span>{confirmacion?.ids.length ?? 0} pedidos</span></div>
       <div className="dispatch-dialog-actions"><button type="button" autoFocus onClick={() => setConfirmacion(null)}>Volver</button><button type="button" onClick={() => { const pendiente = confirmacion; setConfirmacion(null); if (pendiente) void asignar(pendiente.courierId, pendiente.ids); }}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Sumar pedidos" : "Asignar igual"} <DispatchIcon name="arrow" /></button></div>

@@ -12,6 +12,8 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
   const [search, setSearch] = useState<{ sessionId: string; searchId: string; suggestions: Suggestion[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const [canRetry, setCanRetry] = useState(false);
   useEffect(() => {
     if (!open || query.trim().length < 3) return;
     const controller = new AbortController();
@@ -20,15 +22,19 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
         try {
           const { data: { session } } = await createClient().auth.getSession();
           if (!session) throw new Error("Volvé a iniciar sesión.");
-          setSearch(null); setError("");
+          if (controller.signal.aborted) return;
+          setSearch(null); setError(""); setCanRetry(false);
           const revisandoTicket = query.trim() === originalQuery && Boolean(delysoftAddressParts(address));
           const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({
             action: revisandoTicket ? "resolve" : "search",
             query: revisandoTicket && address.trim().length <= 180 ? address.trim() : query.trim(),
           }), signal: controller.signal });
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error || "No se pudo buscar la dirección.");
           if (controller.signal.aborted) return;
+          if (!response.ok) {
+            setCanRetry(response.status >= 500);
+            throw new Error(result.error || "No se pudo buscar la dirección.");
+          }
           if (result.resolved) {
             const { data: saved, error: saveError } = await createClient().rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
             if (saveError || saved === false) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
@@ -40,17 +46,20 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       })();
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, query, id, address, originalQuery]);
+  }, [open, query, id, address, originalQuery, lookupAttempt]);
   async function select(item: Suggestion) {
     if (!search || busy) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setCanRetry(false);
     try {
       const db = createClient();
       const { data: { session } } = await db.auth.getSession();
       if (!session) throw new Error("Volvé a iniciar sesión.");
       const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "quote", sessionId: search.sessionId, searchId: search.searchId, placeId: item.placeId, expectedQuery: query.trim() }), signal: AbortSignal.timeout(30000) });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No se pudo verificar la dirección.");
+      if (!response.ok) {
+        setCanRetry(response.status >= 500);
+        throw new Error(result.error || "No se pudo verificar la dirección.");
+      }
       if (!result.quoteable || !result.zone) throw new Error("Elegí una dirección dentro de la cobertura de Misushi.");
       const { data: saved, error: saveError } = await db.rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
       if (saveError || saved === false) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
@@ -60,14 +69,20 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
+    <button type="button" onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
     {open && <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby={`locate-${id}`} className="max-h-[85svh] w-full max-w-lg overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
       <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
       <p className="my-3 break-words text-sm">Ticket: {address}</p>
       <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
       <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan.</p>
       {busy && <p role="status" className="mt-3">Verificando ubicación y tarifa…</p>}
-      {error && <p role="alert" className="mt-3">{error}</p>}
+      {error && <div className="mt-3">
+        <p role="alert">{error}</p>
+        {canRetry && <button type="button" disabled={busy} className="mt-2 min-h-11 rounded-lg border px-3 font-semibold"
+          onClick={() => { setCanRetry(false); setError(""); setSearch(null); setLookupAttempt(value => value + 1); }}>
+          Reintentar verificación
+        </button>}
+      </div>}
       <div className="mt-3 space-y-2">{search?.suggestions.map((item) => <button type="button" disabled={busy} onClick={() => void select(item)} key={item.placeId} className="min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3 text-left"><strong className="block">{item.label}</strong><span className="text-sm text-[#765E73]">{item.detail}</span></button>)}</div>
     </section></div>}
   </>;

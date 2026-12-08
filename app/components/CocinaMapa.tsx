@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import OperationalPagination from "./OperationalPagination";
 import { attachOrderDrag, type DragPhase } from "../../utils/map-order-drag";
 import { markKitchenOrderReady } from "../../utils/kitchen-order";
@@ -96,8 +95,8 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
             <strong>#{String(p.order_number).padStart(3, "0")} <span>{p.customer_name}</span></strong><small title={p.delivery_address}>{p.delivery_address}</small>
             {sugerencia && <span className="kitchen-recommendation">{sugerencia.recommendedCourierName ?? "Conviene sumar"} · +{Math.round(sugerencia.additionalSeconds / 60)} min</span>}
         </span>;
-        return <li key={p.id} className={`kitchen-order-card ${ubicado ? "kitchen-order-card-actionable" : ""} ${sugerencia ? "is-recommended" : ""}`}>
-          {ubicado ? <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)}>{datos}</TarjetaLista> : <>{datos}<Link className="kitchen-locate" href="/pedidos">Ubicar dirección ↗</Link></>}
+        return <li key={p.id} className={`kitchen-order-card kitchen-order-card-actionable ${sugerencia ? "is-recommended" : ""}`}>
+          <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)}>{datos}{!ubicado && <small className="block">Ubicación pendiente</small>}</TarjetaLista>
           {guardando === p.id && <span role="status" className="kitchen-message">Marcando listo…</span>}
         </li>;
       })}</ul>

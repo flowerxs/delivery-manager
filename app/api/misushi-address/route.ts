@@ -137,7 +137,9 @@ export async function POST(request: Request) {
       {
         error: process.env.NODE_ENV === "development"
           ? `No se pudo consultar Misushi: ${detail}`
-          : "No se pudo consultar el servicio de direcciones de Misushi. Intentá de nuevo.",
+          : body.action === "quote"
+            ? "La dirección se encontró. Misushi no pudo confirmar la cobertura y la tarifa. Reintentá en unos minutos."
+            : "El servicio de direcciones de Misushi no respondió. Reintentá con los mismos datos.",
       },
       { status: 502 },
     );
