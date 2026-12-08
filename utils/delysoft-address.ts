@@ -5,6 +5,9 @@ const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "
   "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
 // Whole-street aliases from the Misushi guide. Never replace substrings of names.
 const STREET_ALIASES: Record<string, string> = {
+  "rambla ghandi": "Rambla Gandhi", "rbla ghandi": "Rambla Gandhi",
+  "rambla mahatma ghandi": "Rambla Gandhi", "rbla mahatma ghandi": "Rambla Gandhi",
+  "rambla mahatma gandhi": "Rambla Gandhi", "rbla mahatma gandhi": "Rambla Gandhi",
   "18": "Avenida 18 de Julio", "18 julio": "Avenida 18 de Julio", "18 de julio": "Avenida 18 de Julio",
   "8": "Avenida 8 de Octubre", "8 octubre": "Avenida 8 de Octubre", "8 de octubre": "Avenida 8 de Octubre",
   "la herrera": "Avenida Luis Alberto de Herrera", "l a herrera": "Avenida Luis Alberto de Herrera",
@@ -33,7 +36,7 @@ function street(value: string) {
   // Verified ticket shorthand for the same Montevideo street, not a general surname/fuzzy match.
   return normalized === "pouey" ? "enrique pouey" : normalized;
 }
-export function delysoftAddressParts(value: string) {
+export function delysoftAddressParts(value: string, permitirNumeroSobrante = true) {
   const cleaned = value.replace(/^\s*\[entrega\]\s*/i, "").replace(/\s+/g, " ").trim();
   if (/\bs\s*\/\s*n\b|\bsin\s+(?:n[uú]mero|puerta|numeraci[oó]n)\b/i.test(cleaned)) return null;
   for (const match of cleaned.matchAll(/\d{1,5}(?!\d)/g)) {
@@ -48,6 +51,10 @@ export function delysoftAddressParts(value: string) {
     let tail = cleaned.slice(index + match[0].length);
     const bis = tail.match(/^\s*[-(]?\s*bis\.?\s*\)?(?=\s|\/|,|;|·|$|(?:apto|apt)\.?\d)/i);
     if (bis) tail = tail.slice(bis[0].length);
+    // A bare extra number in a ticket never replaces the first door.
+    // Provider labels must contain an unambiguous door of their own.
+    const extraNumber = permitirNumeroSobrante && !bis && tail.match(/^(?:\s+|\s*[,;·]\s*)\d{1,5}(?=$|[\s/,;·])(?!\s*Montevideo\b)/i);
+    if (extraNumber) tail = tail.slice(extraNumber[0].length);
     const remainder = tail.replace(/^[\s,;·.-]+/, "");
     const apartment = /^(?:\/|#\s*\S|\(?\s*(?:apartamentos?|apartment|apart|departamento|depto|dpto|dto|unidad|unit|aptos?|apt|ap|piso|local|interior|torre|bloque|block)\.?(?=$|\s|[:#º°-]|\d|[a-z](?:\d|$)))/i.test(remainder);
     const instructions = /^(?:entre|esq(?:uina)?\.?|casi|piso|torre|bloque|block|casa|fondo|frente|port[oó]n|Montevideo|Uruguay|Departamento)\b/i.test(remainder);
@@ -92,29 +99,53 @@ function sameStreet(a: string, b: string) {
   return anchors > 0;
 }
 
+export function sameDelysoftDoor(query: string, label: string) {
+  const expected = delysoftAddressParts(query);
+  const actual = delysoftAddressParts(label, false);
+  return Boolean(expected && actual && expected.number === actual.number && sameStreet(expected.street, actual.street));
+}
+
 /** Prefer the closest street match, then provider order, requiring exact door and valid coverage. */
 export async function locateDelysoftAddress(address: string, call: Call) {
   const expected = delysoftAddressParts(address);
   if (!expected) return null;
-  const search = await call("buscar_direccion_envios", { local: "MISUSHI_MVD", direccion: expected.query }) as {
+  const point = await locateDelysoftQuery(expected, expected.query, call);
+  if (point) return point;
+
+  // The corner can help autocomplete find the door. Apartment numbers and
+  // delivery instructions remain on the ticket and never become search numbers.
+  const corner = address.match(/(?:^|[,;]|\s)esq(?:uina)?\.?\s+([^,;\r\n]{2,100})(?=[,;\r\n]|$)/i)?.[1]?.trim();
+  if (!corner || !/^[\p{L}\d .'-]+$/u.test(corner) || !/\p{L}/u.test(corner)) return null;
+  return locateDelysoftQuery(expected, expected.query.replace(/, Montevideo$/, `, esquina ${corner}, Montevideo`), call);
+}
+
+async function locateDelysoftQuery(expected: NonNullable<ReturnType<typeof delysoftAddressParts>>, query: string, call: Call) {
+  const search = await call("buscar_direccion_envios", { local: "MISUSHI_MVD", direccion: query }) as {
     sesion_id?: string; busqueda_id?: string; sugerencias?: { placeId: string; label: string }[];
   };
   if (!search.sesion_id || !search.busqueda_id || !Array.isArray(search.sugerencias)) return null;
   const candidates = [...new Map(search.sugerencias.map((item) => [item.placeId, item])).values()].filter((item) => {
     if (typeof item.label !== "string" || typeof item.placeId !== "string") return false;
-    const candidate = delysoftAddressParts(item.label);
+    const candidate = delysoftAddressParts(item.label, false);
     return candidate?.number === expected.number;
   });
-  const matching = candidates.filter((item) => sameStreet(expected.street, delysoftAddressParts(item.label)!.street))
-    .sort((a, b) => Number(delysoftAddressParts(b.label)?.street === expected.street) - Number(delysoftAddressParts(a.label)?.street === expected.street));
+  let matching = candidates.filter((item) => sameStreet(expected.street, delysoftAddressParts(item.label, false)!.street))
+    .sort((a, b) => Number(delysoftAddressParts(b.label, false)?.street === expected.street) - Number(delysoftAddressParts(a.label, false)?.street === expected.street));
+  if (!matching.length && /^[a-z]+$/.test(expected.street)) {
+    const near = candidates.filter((item) => {
+      const name = delysoftAddressParts(item.label, false)!.street;
+      return /^[a-z]+$/.test(name) && oneEditApart(expected.street, name);
+    });
+    if (near.length === 1) matching = near;
+  }
   // Bounded work: autocomplete rank breaks ties, but coverage is checked before selecting.
   for (const candidate of matching.slice(0, 5)) {
-    const selected = delysoftAddressParts(candidate.label)!;
+    const selected = delysoftAddressParts(candidate.label, false)!;
     const result = await call("cotizar_direccion_envios", { local: "MISUSHI_MVD", sesion_id: search.sesion_id, busqueda_id: search.busqueda_id, lugar_id: candidate.placeId }) as Quote;
     const point = result?.direccion;
     // Details must not silently turn a BIS door into its neighbouring ordinary door.
     if (point?.label) {
-      const confirmed = delysoftAddressParts(point.label);
+      const confirmed = delysoftAddressParts(point.label, false);
       if (!confirmed || confirmed.number !== expected.number || !sameStreet(confirmed.street, selected.street)) continue;
     }
     if (!point || point.approximate !== false || point.quoteable !== true || !point.zone

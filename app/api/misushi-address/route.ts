@@ -1,7 +1,7 @@
 import { callMisushiTool } from "../../../utils/misushi-mcp";
 import { createClient } from "../../../utils/supabase/server";
 import { SUPABASE_JWKS } from "../../../utils/supabase/jwks";
-import { delysoftAddressParts, locateDelysoftAddress } from "../../../utils/delysoft-address";
+import { delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../../../utils/delysoft-address";
 
 export const maxDuration = 60;
 
@@ -95,6 +95,9 @@ export async function POST(request: Request) {
       ) {
         return Response.json({ error: "Elegí una dirección de la lista." }, { status: 400 });
       }
+      if (body.expectedQuery !== undefined && !textoValido(body.expectedQuery, 180)) {
+        return Response.json({ error: "Escribí calle y número de puerta." }, { status: 400 });
+      }
       const result = await callMisushiTool<QuoteResult>("cotizar_direccion_envios", {
         local: LOCAL,
         sesion_id: body.sessionId as string,
@@ -105,6 +108,12 @@ export async function POST(request: Request) {
       if (!address || address.approximate) {
         return Response.json(
           { error: "La ubicación es aproximada. Elegí una dirección más precisa." },
+          { status: 422 },
+        );
+      }
+      if (typeof body.expectedQuery === "string" && (typeof address.label !== "string" || !sameDelysoftDoor(body.expectedQuery, address.label))) {
+        return Response.json(
+          { error: "El mapa devolvió otra calle o puerta. Revisá el ticket y escribí la dirección exacta antes de guardar." },
           { status: 422 },
         );
       }
@@ -128,7 +137,9 @@ export async function POST(request: Request) {
       {
         error: process.env.NODE_ENV === "development"
           ? `No se pudo consultar Misushi: ${detail}`
-          : "No se pudo consultar el servicio de direcciones de Misushi. Intentá de nuevo.",
+          : body.action === "quote"
+            ? "La dirección se encontró. Misushi no pudo confirmar la cobertura y la tarifa. Reintentá en unos minutos."
+            : "El servicio de direcciones de Misushi no respondió. Reintentá con los mismos datos.",
       },
       { status: 502 },
     );

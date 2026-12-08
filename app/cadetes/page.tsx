@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
 import CerrarVuelta from "../components/CerrarVuelta";
 import IniciarTurnoCadete from "../components/IniciarTurnoCadete";
+import EditarPerfilCadete from "../components/EditarPerfilCadete";
 import { createClient } from "../../utils/supabase/client";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 
@@ -31,6 +32,13 @@ const formatoPesos = new Intl.NumberFormat("es-UY", {
   currency: "UYU",
   maximumFractionDigits: 0,
 });
+
+const NOMBRES_CADETES = ["Alexander", "Anderson", "Erasmo", "Ricardo", "Federico"] as const;
+
+function nombreVisible(nombre: string | null) {
+  const cuenta = nombre?.trim().match(/^cadete\s*([1-5])$/i);
+  return cuenta ? NOMBRES_CADETES[Number(cuenta[1]) - 1] : nombre;
+}
 
 function iniciales(nombre: string | null) {
   return (nombre || "Cadete")
@@ -177,6 +185,7 @@ export default function CadetesPage() {
         ) : (
           <div className="courier-grid grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-4">
             {cadetes.map((cadete) => {
+              const nombre = nombreVisible(cadete.full_name);
               const turno = turnosPorCadete.get(cadete.id);
               const rutasCadete = rutasActivas.filter((ruta) => ruta.courier_id === cadete.id);
               const enCamino = rutasCadete.some((ruta) => ruta.status === "on_route");
@@ -187,9 +196,9 @@ export default function CadetesPage() {
                   <div className={`absolute inset-x-0 top-0 h-1 ${vueltaAsignada ? "bg-[#FF8F7A]" : turno ? "bg-[#B794F4]" : "bg-[#E8DCE7]"}`} />
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#B794F4] to-[#E9D9FF] text-sm font-extrabold text-[#3A0F3D] shadow-sm sm:h-12 sm:w-12 sm:rounded-2xl sm:text-sm">{iniciales(cadete.full_name)}</span>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#B794F4] to-[#E9D9FF] text-sm font-extrabold text-[#3A0F3D] shadow-sm sm:h-12 sm:w-12 sm:rounded-2xl sm:text-sm">{iniciales(nombre)}</span>
                       <div className="min-w-0">
-                        <h3 className="truncate text-xs font-bold text-[#3A0F3D] sm:text-lg">{cadete.full_name || "Cadete sin nombre"}</h3>
+                        <h3 className="truncate text-xs font-bold text-[#3A0F3D] sm:text-lg">{nombre || "Cadete sin nombre"}</h3>
                         <p className="mt-0.5 text-sm leading-tight text-[#765E73] sm:text-sm">{enCamino ? "En reparto" : vueltaAsignada ? "Vuelta asignada" : turno?.is_available ? "En turno · Disponible" : turno ? "Turno abierto · No disponible" : "Sin turno activo"}</p>
                       </div>
                     </div>
@@ -199,7 +208,8 @@ export default function CadetesPage() {
                     </span>
                   </div>
 
-                  {rutasCadete.map((ruta) => <div key={ruta.id} className="mt-4 rounded-2xl border border-[#B794F4]/50 bg-white p-3 sm:p-4"><p className="text-sm font-semibold">Vuelta actual · {ruta.route_orders.length} pedidos</p><CerrarVuelta rutaId={ruta.id} cadete={cadete.full_name || "Cadete"} pendientes={ruta.route_orders.filter((pedido) => pedido.orders?.status !== "delivered").length} pedidosIds={ruta.route_orders.map((pedido) => pedido.order_id)} onCambio={cargarDatos} /></div>)}
+                  <EditarPerfilCadete cadeteId={cadete.id} nombre={cadete.full_name} nombreVisible={nombre} onGuardado={cargarDatos} />
+                  {rutasCadete.map((ruta) => <div key={ruta.id} className="mt-4 rounded-2xl border border-[#B794F4]/50 bg-white p-3 sm:p-4"><p className="text-sm font-semibold">Vuelta actual · {ruta.route_orders.length} pedidos</p><CerrarVuelta rutaId={ruta.id} cadete={nombre || "Cadete"} pendientes={ruta.route_orders.filter((pedido) => pedido.orders?.status !== "delivered").length} pedidosIds={ruta.route_orders.map((pedido) => pedido.order_id)} onCambio={cargarDatos} /></div>)}
                   {turno ? (
                     <>
                       <div className="courier-totals mt-3 grid grid-cols-2 gap-1.5 sm:mt-5 sm:gap-3">
@@ -233,7 +243,7 @@ export default function CadetesPage() {
                         </p>
                       )}
                       {rutasCadete.length > 0 && <p className="mt-3 text-xs text-[#765E73]">Terminá las vueltas activas antes de cerrar este turno.</p>}
-                      {!turno.is_available && <IniciarTurnoCadete cadeteId={cadete.id} nombre={cadete.full_name || "Cadete"} horarioAbierto={turno.shift_code} onCambio={cargarDatos} />}
+                      {!turno.is_available && <IniciarTurnoCadete cadeteId={cadete.id} nombre={nombre || "Cadete"} horarioAbierto={turno.shift_code} onCambio={cargarDatos} />}
                       <button
                         type="button"
                         disabled={ocupado === cadete.id || rutasCadete.length > 0}
@@ -244,7 +254,7 @@ export default function CadetesPage() {
                       </button>
                     </>
                   ) : (
-                    <IniciarTurnoCadete cadeteId={cadete.id} nombre={cadete.full_name || "Cadete"} onCambio={cargarDatos} />
+                    <IniciarTurnoCadete cadeteId={cadete.id} nombre={nombre || "Cadete"} onCambio={cargarDatos} />
                   )}
                 </article>
               );

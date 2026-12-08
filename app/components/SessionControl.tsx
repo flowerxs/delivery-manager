@@ -22,8 +22,7 @@ export default function SessionControl() {
     setActualizando(true);
     setResultadoActualizacion("");
     try {
-      await requestManualRefresh();
-      setResultadoActualizacion("Datos actualizados.");
+      if (await requestManualRefresh()) setResultadoActualizacion("Datos actualizados.");
     } catch (e) {
       setResultadoActualizacion(e instanceof Error ? e.message : "No se pudo actualizar. Intentá de nuevo.");
     } finally { setActualizando(false); }
@@ -78,12 +77,12 @@ export default function SessionControl() {
   return (
     <>
       <header className="app-toolbar w-full border-b border-[#E8DCE7] bg-[#FFFFFF] text-sm text-[#5E475B]">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
           <div className="min-w-0 text-[#3A0F3D]">
             <strong className="tracking-wide">RONDA</strong>
             <span className="ml-2 hidden text-xs font-normal text-[#765E73] sm:inline">Cada entrega en su lugar.</span>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={actualizando} aria-busy={actualizando} onClick={() => void actualizar()}
               className="min-h-12 rounded-xl border border-[#D6C6D8] bg-[#F3EAF3] px-3 py-2 text-sm font-semibold text-[#3A0F3D]"
               title="Consultar los datos actuales sin cerrar formularios ni recalcular vueltas">{actualizando ? "Actualizando…" : "↻ Actualizar"}</button>

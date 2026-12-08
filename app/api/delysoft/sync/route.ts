@@ -41,15 +41,16 @@ export async function POST(request: Request) {
     return Response.json({ enabled: true, unchanged: true, idle: false, version: state.version, dataVersion: await dataVersion(), capturedAt: state.captured_at }, { headers });
   }
   try {
-    const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id,closed_at").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
     if (closureError) {
       console.error("[delysoft-sync] closure", { code: closureError.code, message: closureError.message });
       throw new Error("closure");
     }
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
-    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined);
+    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined, closure?.closed_at ?? undefined);
     const age = Date.now() - Date.parse(snapshot.capturedAt);
     const unchanged = snapshot.version === state.version;
+    if (snapshot.invalidOrderNumbers) console.warn("[delysoft-sync] orders without valid numbers", { count: snapshot.invalidOrderNumbers });
     const missingAddresses = missingDeliveryAddresses(snapshot.orders);
     const addressIssues = fullRead || !unchanged ? {
       missingAddressCount: missingAddresses.length,
@@ -66,6 +67,15 @@ export async function POST(request: Request) {
     if (error) {
       console.error("[delysoft-sync] import", { code: error.code, message: error.message });
       throw new Error("import");
+    }
+    if (!unchanged) {
+      console.info("[delysoft-sync] import completed", {
+        imported: result?.imported ?? 0,
+        updated: result?.updated ?? 0,
+        excluded: result?.excluded ?? 0,
+        review: result?.review ?? 0,
+        invalidNumbers: snapshot.invalidOrderNumbers ?? 0,
+      });
     }
     // Only exact locations are accepted automatically. A bad address cannot stop new orders.
     const { data: unlocated, error: locationQueueError } = await db.from("delysoft_order_imports")
@@ -98,7 +108,7 @@ export async function POST(request: Request) {
       const order = item.orders as unknown as { delysoft_order_number: number } | null;
       return order ? [order.delysoft_order_number] : [];
     });
-    return Response.json({ enabled: true, version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, located, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues }, { headers });
+    return Response.json({ enabled: true, sourceReadAt: new Date().toISOString(), version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, located, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues, invalidOrderNumbers: snapshot.invalidOrderNumbers }, { headers });
   } catch (error) {
     console.error("[delysoft-sync] failed", error instanceof Error ? error.message : "unknown");
     if (error instanceof Error && ["DelysoftSnapshotChangedError", "DelysoftReadingUnavailableError"].includes(error.name)) {
