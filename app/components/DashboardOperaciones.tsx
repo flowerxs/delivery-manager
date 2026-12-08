@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ModoServicio from "./ModoServicio";
 import DespachoMapa, { type PropuestaMapa } from "./DespachoMapa";
 import { createClient } from "../../utils/supabase/client";
 import CerrarTurno from "./CerrarTurno";
@@ -165,9 +166,9 @@ export default function DashboardOperaciones() {
         </div>
       </section>
 
-      <div ref={mapaRef} tabIndex={-1} aria-label="Mapa del despacho" className="scroll-mt-4 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
-        <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={recomendaciones?.routes} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void actualizarRecomendaciones()} calculando={cargandoRecomendaciones} planCalculado={Boolean(recomendaciones)} errorCalculo={errorRecomendaciones} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={recomendaciones?.stale} panelCocina={<CocinaMapa pedidos={pedidosCocina} sugerencias={recomendaciones?.recommendations ?? []} desactualizado={recomendaciones?.stale} calculando={cargandoRecomendaciones} errorCalculo={errorRecomendaciones} onCalcular={() => void actualizarRecomendaciones()} onVer={verEnMapa} onListo={cargarDatos} />} />
-      </div>
+      <ModoServicio>{(servicio) => <div ref={mapaRef} tabIndex={-1} aria-label="Mapa del despacho" className="scroll-mt-4 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
+        <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={recomendaciones?.routes} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void actualizarRecomendaciones()} calculando={cargandoRecomendaciones} planCalculado={Boolean(recomendaciones)} errorCalculo={errorRecomendaciones} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={recomendaciones?.stale} panelCocina={<CocinaMapa servicio={servicio} pedidos={pedidosCocina} sugerencias={recomendaciones?.recommendations ?? []} desactualizado={recomendaciones?.stale} calculando={cargandoRecomendaciones} errorCalculo={errorRecomendaciones} onCalcular={() => void actualizarRecomendaciones()} onVer={verEnMapa} onListo={cargarDatos} />} />
+      </div>}</ModoServicio>
 
       <details className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-4"><summary className="flex min-h-12 cursor-pointer items-center font-semibold">Turno del local</summary><CerrarTurno /></details>
     </div>

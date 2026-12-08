@@ -28,7 +28,8 @@ function ArrastrarPedido({ pedido, disabled, onDrag, onReady }: {
     className="kitchen-ready-button">⠿ <span>Listo <span aria-hidden="true">↗</span></span></button>;
 }
 
-export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calculando, errorCalculo, onCalcular, onVer, onListo }: {
+export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calculando, errorCalculo, onCalcular, onVer, onListo, servicio = false }: {
+  servicio?: boolean;
   pedidos: PedidoCocinaMapa[]; sugerencias: SugerenciaCocinaMapa[]; desactualizado?: boolean;
   calculando: boolean; errorCalculo: string; onCalcular: () => void;
   onVer: (pedido: PedidoCocinaMapa) => void; onListo: () => Promise<unknown>;
@@ -72,13 +73,13 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
   }, [arrastre?.sobreMapa]);
 
   return <section className="kitchen-panel" aria-label="Recomendación y pedidos en cocina" aria-busy={Boolean(guardando)}>
-    <button type="button" className="kitchen-panel-toggle" aria-expanded={abierto} aria-controls="cocina-para-mapa" onClick={() => setAbierto(!abierto)}>
+    {servicio ? <div className="service-kitchen-heading"><strong>En cocina</strong><span>{pedidos.length}</span></div> : <button type="button" className="kitchen-panel-toggle" aria-expanded={abierto} aria-controls="cocina-para-mapa" onClick={() => setAbierto(!abierto)}>
       <span><strong>RECOMENDACIÓN</strong><small>{pedidos.length} en cocina {recomendadas.size > 0 ? `· ${recomendadas.size} para sumar` : ""}</small></span><span aria-hidden="true">{abierto ? "−" : "+"}</span>
-    </button>
-    {abierto && <div id="cocina-para-mapa" className="kitchen-panel-content">
+    </button>}
+    {(servicio || abierto) && <div id="cocina-para-mapa" className="kitchen-panel-content">
       <div className="kitchen-panel-help"><p>Arrastrá «Listo» al mapa o tocá el botón.</p><button type="button" disabled={calculando || Boolean(guardando)} onClick={onCalcular}>{calculando ? "Buscando…" : "Recomendar"}</button></div>
       {errorCalculo && <p role="alert" className="kitchen-message">{errorCalculo}</p>}
-      {desactualizado && <p className="kitchen-message">Hay cambios. Tocá Recomendar para comparar las vueltas.</p>}
+      {desactualizado && <p className="kitchen-message">{servicio ? "Hay cambios. Tocá Reorganizar vueltas para comparar." : "Hay cambios. Tocá Recomendar para comparar las vueltas."}</p>}
       {!pedidos.length && <p className="kitchen-message">No hay pedidos en cocina.</p>}
       <ul className="kitchen-order-strip">{ordenados.map((p) => {
         const sugerencia = recomendadas.get(p.id);

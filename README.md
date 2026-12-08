@@ -18,6 +18,12 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 Para usar direcciones y recorridos, el servidor local debe poder conectarse por HTTPS con los servicios externos. Si Codex lo inicia con la red restringida, la interfaz abre pero Misushi devuelve `fetch failed` (causa `EACCES`). Hay que detener ese servidor y volver a iniciarlo con el permiso de red; no se soluciona cambiando el token ni las políticas de Supabase. Para abrirlo solo en esta PC usar `npm run dev -- --hostname 127.0.0.1`. El procedimiento para el agente está en `AGENTS.md`.
 
+## Modo servicio y gestos táctiles
+
+En Inicio, el botón **Modo servicio** abre el mismo despacho en una vista que ocupa toda la pantalla: mapa, pedidos de cocina desplegados y cadetes para asignar. **Salir** (o Escape) vuelve a la vista anterior sin borrar la selección. Usa pantalla completa nativa cuando el navegador la admite; en los demás casos ocupa la ventana disponible. Mantiene la recepción y el botón Actualizar, sin duplicar el importador ni cambiar pedidos al entrar o salir.
+
+El zoom táctil de la página se bloquea; los gestos dentro de Leaflet siguen disponibles para mover y ampliar el mapa.
+
 ## Publicaciones
 
 **No publicar en producción sin la aprobación explícita de la usuaria para esa publicación concreta.** Preparar o probar una vista previa no autoriza a promoverla a producción. Antes de publicar, indicar qué versión se va a hacer pública y esperar la aprobación. Consultá [DEPLOYMENT.md](DEPLOYMENT.md) para el procedimiento completo.
