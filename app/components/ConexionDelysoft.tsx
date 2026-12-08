@@ -61,7 +61,7 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
     <div className="delysoft-reception-alert mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <p role="alert" className="font-bold">{status.paused ? "Recepción de Delysoft pausada" : status.error ? "No entran pedidos nuevos de Delysoft" : `${pendientes} ${pendientes === 1 ? "comanda sin número válido" : "comandas sin número válido"}`}</p>
-        <p>{ultimaConsulta ? `Última consulta exitosa ${ultimaConsulta}.` : "Los pedidos guardados siguen disponibles."}</p>
+        <p>{ultimaConsulta ? `Última consulta exitosa ${ultimaConsulta}` : "Los pedidos guardados siguen disponibles."}</p>
         {!status.error && !!pendientes && <p>Las demás comandas se recibieron. Revisá en Delysoft las que quedaron sin número.</p>}
         {status.error && <details className="mt-1">
           <summary className="w-fit cursor-pointer underline underline-offset-2">Ver detalle</summary>

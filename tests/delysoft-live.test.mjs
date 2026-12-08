@@ -168,3 +168,21 @@ test("a comanda with an invalid number does not block valid comandas on the same
   assert.equal(result.invalidOrderNumbers, 1);
   assert.deepEqual(result.orders.map(order => order.number), [valid.numero, 14]);
 });
+
+test("invalid ticket alerts only count comandas after the last closure", async () => {
+  const p = page();
+  const base = p.pedidos[0];
+  p.pedidos = [
+    { ...base, id: 901, numero: 0, fecha_local: "2026-12-04T11:59:59" },
+    { ...base, id: 902, numero: 0, fecha_local: "2026-12-04T12:00:00" },
+    { ...base, id: 903, numero: 0 },
+    { ...base, id: 904, numero: 1, fecha_local: "2026-12-04T12:00:01" },
+  ];
+  delete p.pedidos[2].fecha_local;
+  const closedAt = "2026-12-04T15:00:00Z";
+  assert.equal((await readDelysoftLive(async () => p, "2026-12-04", undefined, closedAt)).invalidOrderNumbers, 0);
+  p.pedidos.push({ ...base, id: 905, numero: 0, fecha_local: "2026-12-04T12:00:02" });
+  const after = await readDelysoftLive(async () => p, "2026-12-04", undefined, closedAt);
+  assert.equal(after.invalidOrderNumbers, 1);
+  assert.equal(after.orders.length, 1);
+});

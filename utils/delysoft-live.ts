@@ -31,18 +31,19 @@ export function montevideoDate(now = new Date()) {
 }
 
 /** Read the complete snapshot before any write; never mix versions or accept partial pagination. */
-export async function readDelysoftLive(call: Call, day = montevideoDate(), since?: string): Promise<LiveSnapshot> {
+export async function readDelysoftLive(call: Call, day = montevideoDate(), since?: string, closedAt?: string): Promise<LiveSnapshot> {
   // PC1 can publish a new snapshot between page requests. Throw away the incomplete
   // read and restart once; the caller performs no writes until a full version is ready.
   for (let attempt = 0; attempt < 2; attempt++) {
-    try { return await readSnapshot(call, day, since); }
+    try { return await readSnapshot(call, day, since, closedAt); }
     catch (error) { if (!(error instanceof SnapshotChanged || error instanceof ReadingUnavailable) || attempt === 1) throw error; }
   }
   throw new SnapshotChanged();
 }
 
-async function readSnapshot(call: Call, day: string, since?: string): Promise<LiveSnapshot> {
+async function readSnapshot(call: Call, day: string, since?: string, closedAt?: string): Promise<LiveSnapshot> {
   const orders = new Map<string, LiveOrder>();
+  const cutoff = closedAt ? Date.parse(closedAt) : Number.NEGATIVE_INFINITY;
   let invalidOrderNumbers = 0;
   const cursors = new Set<string>();
   let cursor: string | null = null, version = "", capturedAt = "";
@@ -63,7 +64,10 @@ async function readSnapshot(call: Call, day: string, since?: string): Promise<Li
     // Keep malformed envelopes under strict validation and never fabricate a number.
     const originals = Array.isArray(raw.pedidos) && raw.pedidos.length <= 50 ? raw.pedidos.filter(order => {
       if (!order || typeof order !== "object" || Array.isArray(order) || delysoftPositiveInteger(order.numero) !== null) return true;
-      if (typeof order.fecha_local !== "string" || order.fecha_local.startsWith(`${day}T`)) invalidOrderNumbers++;
+      const date = order.fecha_local;
+      const timestamp = typeof date === "string" && date.startsWith(`${day}T`) ? Date.parse(`${date}-03:00`) : NaN;
+      // An undated comanda cannot be attributed to a new shift after a closure.
+      if (timestamp > cutoff || (!closedAt && typeof date !== "string")) invalidOrderNumbers++;
       return raw.estado === "sin_cambios";
     }) : raw.pedidos;
     const page = parseDelysoftDemo({ ...raw, pedidos: originals, modo: "demo" }, false);

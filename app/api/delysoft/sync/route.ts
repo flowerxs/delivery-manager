@@ -41,13 +41,13 @@ export async function POST(request: Request) {
     return Response.json({ enabled: true, unchanged: true, idle: false, version: state.version, dataVersion: await dataVersion(), capturedAt: state.captured_at }, { headers });
   }
   try {
-    const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id,closed_at").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
     if (closureError) {
       console.error("[delysoft-sync] closure", { code: closureError.code, message: closureError.message });
       throw new Error("closure");
     }
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
-    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined);
+    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined, closure?.closed_at ?? undefined);
     const age = Date.now() - Date.parse(snapshot.capturedAt);
     const unchanged = snapshot.version === state.version;
     if (snapshot.invalidOrderNumbers) console.warn("[delysoft-sync] orders without valid numbers", { count: snapshot.invalidOrderNumbers });
