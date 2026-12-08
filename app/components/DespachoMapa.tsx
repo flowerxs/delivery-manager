@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import Link from "next/link";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
 import DispatchIcon from "./DispatchIcon";
+import VerificarDireccionDelysoft from "./VerificarDireccionDelysoft";
 import { createClient } from "../../utils/supabase/client";
 import type { DispatchCourier } from "../../utils/dispatch-couriers";
 import { isFeasibleTrip, TRIP_COLORS } from "../../utils/trip-groups";
@@ -11,19 +12,23 @@ import { olderOrdersLeftBehind } from "../../utils/order-age";
 
 type Pedido = { id: string; order_number: number; customer_name: string; delivery_address: string; delivery_latitude: number | null; delivery_longitude: number | null; zone: string; created_at?: string };
 type Cadete = DispatchCourier;
-export type PropuestaMapa = { courierId: string | null; stops: { id: string; delivery_latitude?: number | null; delivery_longitude?: number | null }[]; color?: string; label?: string; feasible?: boolean };
+export type PropuestaMapa = { courierId: string | null; stops: { id: string; delivery_latitude?: number | null; delivery_longitude?: number | null }[]; color?: string; label?: string; feasible?: boolean; durationSeconds?: number };
 const SIN_PROPUESTAS: PropuestaMapa[] = [];
 type Confirmacion = { courierId: string; ids: string[] };
 
-export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina }: {
+export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina, vistaServicio = false }: {
   pedidos: Pedido[]; cadetes: Cadete[]; propuestas?: PropuestaMapa[]; onAsignado: () => Promise<unknown>;
   pedidoEnfocado?: Pedido | null; enfoqueVersion?: number; onCerrarEnfoque?: () => void;
   onCalcular?: () => void; calculando?: boolean; planCalculado?: boolean; errorCalculo?: string;
   sinUbicacion?: number;
   planDesactualizado?: boolean;
   panelCocina?: ReactNode;
+  vistaServicio?: boolean;
 }) {
   const [seleccion, setSeleccion] = useState<string[]>([]);
+  const [grupoRapido, setGrupoRapido] = useState<string | null>(null);
+  const [cadeteRapido, setCadeteRapido] = useState("");
+  const [mapaAbierto, setMapaAbierto] = useState(false);
   const [cadeteId, setCadeteId] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [listaAbierta, setListaAbierta] = useState(false);
@@ -45,6 +50,13 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   const grupos = useMemo(() => propuestas.flatMap((propuesta, index) => isFeasibleTrip(propuesta.stops.length) && propuesta.feasible !== false
     ? [{ ...propuesta, color: propuesta.color ?? TRIP_COLORS[index % TRIP_COLORS.length], label: propuesta.label ?? `Vuelta ${index + 1}` }] : []), [propuestas]);
   const gruposPorPedido = useMemo(() => new Map(grupos.flatMap((grupo) => grupo.stops.map((p) => [p.id, grupo] as const))), [grupos]);
+  const listas = grupos.filter(grupo => grupo.stops.some(p => pedidosPorId.has(p.id)));
+  const claveGrupo = (grupo: PropuestaMapa) => grupo.stops.map(p => p.id).join("|");
+  const salida = listas.find(grupo => claveGrupo(grupo) === grupoRapido) ?? listas[0];
+  const idsSalida = salida?.stops.filter(p => pedidosPorId.has(p.id)).map(p => p.id) ?? [];
+  const libres = cadetes.filter(c => !c.vuelta);
+  const cadeteSalida = libres.find(c => c.id === cadeteRapido) ?? (cadeteRapido ? undefined : libres.find(c => c.id === salida?.courierId));
+  const sinDireccion = pedidos.filter(p => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude));
   const esperando = pedidos.filter((p) => !gruposPorPedido.has(p.id)).length;
   const elegidos = seleccion.flatMap((id) => { const pedido = pedidosPorId.get(id); return pedido ? [pedido] : []; });
   const ids = elegidos.map((p) => p.id);
@@ -104,7 +116,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
         throw new Error(error.message);
       }
       confirmado = true;
-      setSeleccion([]); setCadeteId("");
+      setSeleccion([]); setCadeteId(""); setGrupoRapido(null); setCadeteRapido("");
       setAviso({ tipo: "success", texto: `${cadete.vuelta ? "Pedidos sumados a la vuelta de" : "Vuelta asignada a"} ${cadete.full_name || "cadete"} · ${pedidosIds.length} ${pedidosIds.length === 1 ? "pedido" : "pedidos"}` });
       const actualizado = await onAsignado();
       if (actualizado === false) setAviso({ tipo: "info", texto: "Vuelta asignada. Tocá Actualizar para ver los datos nuevos." });
@@ -141,19 +153,14 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     proponerAsignacion(cadete.id, pedidosIds);
   }
 
-  return <section className="dispatch" aria-label="Asignar pedidos desde el mapa" aria-busy={ocupado} data-dragging={Boolean(arrastre)}>
-    <header className="dispatch-header">
-      <div className="dispatch-heading"><span className="dispatch-heading-icon"><DispatchIcon name="map" /></span><div><h2>Preparar vuelta</h2><p>{pedidos.length} {pedidos.length === 1 ? "pedido listo" : "pedidos listos"} <span aria-hidden="true">·</span> {cadetes.length} {cadetes.length === 1 ? "cadete en el local" : "cadetes en el local"}</p></div></div>
-      <ol className="dispatch-steps" aria-label="Pasos para asignar una vuelta">{["Pedidos", "Cadete", "Asignar"].map((nombre, i) => <li key={nombre} className={i < paso ? "is-done" : i === paso ? "is-current" : ""} aria-current={i === paso ? "step" : undefined}><span>{i < paso ? <DispatchIcon name="check" /> : i + 1}</span>{nombre}</li>)}</ol>
-    </header>
-    <div className="dispatch-workspace">
+  const workspace = <div className="dispatch-workspace">
       <div className="dispatch-map-area">
         <div className="dispatch-toolbar">
           <label className="dispatch-search"><DispatchIcon name="search" /><span className="sr-only">Buscar pedido por número, cliente o dirección</span><input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar pedido o dirección" />{busqueda && <button type="button" aria-label="Limpiar búsqueda" onClick={() => setBusqueda("")}><DispatchIcon name="close" /></button>}</label>
           <button type="button" className="dispatch-list-toggle" aria-expanded={mostrarLista} aria-controls={listaId} onClick={() => { setListaAbierta(!mostrarLista); if (mostrarLista) setBusqueda(""); }}><DispatchIcon name={mostrarLista ? "map" : "list"} /><span>{mostrarLista ? "Mapa" : "Lista"}</span></button>
           {onCalcular && <button type="button" onClick={onCalcular} disabled={calculando || ocupado} className="dispatch-list-toggle dispatch-plan-toggle"><DispatchIcon name="map" /><span>{calculando ? "Organizando…" : planCalculado ? "Reorganizar vueltas" : "Organizar vueltas"}</span></button>}
         </div>
-        {planCalculado ? <div className="dispatch-trip-legend" aria-label="Vueltas recomendadas por color">{grupos.map((grupo) => <button key={grupo.label} type="button" disabled={ocupado || !grupo.stops.some((p) => pedidosPorId.has(p.id))} onClick={() => { setSeleccion(grupo.stops.filter((p) => pedidosPorId.has(p.id)).map((p) => p.id)); setCadeteId(grupo.courierId && cadetes.some((c) => c.id === grupo.courierId) ? grupo.courierId : ""); setAviso(null); }} aria-label={`Seleccionar ${grupo.label}, ${grupo.stops.length} pedidos`}><span aria-hidden="true" style={{ backgroundColor: grupo.color }} /><strong>{grupo.label}</strong><small>{grupo.stops.length} pedidos</small></button>)}{!!esperando && <span className="dispatch-trip-waiting"><span aria-hidden="true" />{esperando} {planDesactualizado ? "por organizar" : "en espera"}</span>}</div> : <p className="dispatch-group-hint">{calculando ? "Calculando las primeras vueltas por color…" : pedidos.length < 3 ? "Se necesitan 3 pedidos listos para una vuelta completa." : "Organizá las vueltas para ver los grupos por color."}</p>}
+        {planCalculado ? <div className="dispatch-trip-legend" aria-label="Vueltas recomendadas por color">{grupos.map((grupo) => <button key={grupo.label} type="button" disabled={ocupado || !grupo.stops.some((p) => pedidosPorId.has(p.id))} onClick={() => { setSeleccion(grupo.stops.filter((p) => pedidosPorId.has(p.id)).map((p) => p.id)); setCadeteId(grupo.courierId && cadetes.some((c) => c.id === grupo.courierId) ? grupo.courierId : ""); setAviso(null); }} aria-label={`Seleccionar ${grupo.label}, ${grupo.stops.length} pedidos`}><span aria-hidden="true" style={{ backgroundColor: grupo.color }} /><strong>{grupo.label}</strong><small>{grupo.stops.length} {grupo.stops.length === 1 ? "pedido" : "pedidos"}{typeof grupo.durationSeconds === "number" ? ` · ${Math.ceil(grupo.durationSeconds / 60)} min` : ""}</small></button>)}{!!esperando && <span className="dispatch-trip-waiting"><span aria-hidden="true" />{esperando} {planDesactualizado ? "por organizar" : "en espera"}</span>}</div> : <p className="dispatch-group-hint">{calculando ? "Calculando las primeras vueltas por color…" : pedidos.length === 0 ? "Las vueltas se calculan cuando hay pedidos listos." : "Organizá las vueltas para ver los grupos por color."}</p>}
         {planDesactualizado && <p role="status" className="dispatch-group-hint">Hay cambios. Los grupos vigentes se conservan; tocá Reorganizar vueltas cuando quieras actualizarlos.</p>}
         {errorCalculo && <p role="alert" className="dispatch-warning m-3">{errorCalculo}</p>}
         {sinUbicacion > 0 && <p role="status" className="dispatch-warning m-3">{sinUbicacion} pedidos quedan en espera sin ubicación. Revisá sus direcciones en Pedidos.</p>}
@@ -166,7 +173,6 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
           <MapaInteractivo puntos={puntos} altura="h-[340px] sm:h-[410px] md:h-[500px]" ajustarAPuntos centrarEnId={pedidoEnfocado?.id} enfoqueVersion={enfoqueVersion} onPuntoClick={alternar} onPedidoArrastre={arrastrar} etiqueta="Mapa de pedidos listos: tocá para seleccionar o arrastrá hacia un cadete" />
           <div className="dispatch-map-hint" aria-hidden="true"><span className={`dispatch-status-dot ${ids.length ? "is-selected" : ""}`} />{arrastre ? "Soltá sobre un cadete" : ids.length ? `${ids.length} ${ids.length === 1 ? "seleccionado" : "seleccionados"} · podés sumar más` : pedidos.length ? "Elegí uno o varios pedidos" : "Los pedidos aparecen al estar listos"}</div>
         </div>
-        {panelCocina}
       </div>
       <div className="dispatch-dock">
         <div className="dispatch-selection-title"><h3><DispatchIcon name="order" />Tu vuelta <span className="dispatch-count">{ids.length}</span></h3>{ids.length > 0 && <button type="button" disabled={ocupado} onClick={() => { setSeleccion([]); setAviso(null); }} className="dispatch-clear">Vaciar</button>}</div>
@@ -183,18 +189,56 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
         </fieldset>
         <div className="dispatch-action-area">
           {antiguosSinSeleccionar.length > 0 && <p role="status" className="dispatch-warning">Quedan pedidos más antiguos: {antiguosSinSeleccionar.slice(0, 3).map((p) => `#${p.order_number}`).join(", ")}{antiguosSinSeleccionar.length > 3 ? ` y ${antiguosSinSeleccionar.length - 3} más` : ""}.</p>}
-          {ids.length > 0 && (!isFeasibleTrip(ids.length + (seleccionado?.vuelta?.cantidad ?? 0)) || fueraDePropuesta) && <p className="dispatch-warning">{!isFeasibleTrip(ids.length + (seleccionado?.vuelta?.cantidad ?? 0)) ? `Esta vuelta tendrá ${ids.length + (seleccionado?.vuelta?.cantidad ?? 0)} pedidos. Se recomiendan 3–4.` : "Cambiaste la vuelta recomendada; puede sumar desvíos."}</p>}
+          {ids.length > 0 && (!isFeasibleTrip(ids.length + (seleccionado?.vuelta?.cantidad ?? 0)) || fueraDePropuesta) && <p className="dispatch-warning">{!isFeasibleTrip(ids.length + (seleccionado?.vuelta?.cantidad ?? 0)) ? `Esta vuelta tendrá ${ids.length + (seleccionado?.vuelta?.cantidad ?? 0)} pedidos. El máximo recomendado es 4.` : "Cambiaste la vuelta recomendada; puede sumar desvíos."}</p>}
           {recomendada && seleccionado && !coincide && <button type="button" disabled={ocupado || !recomendadosListos.length} onClick={() => { setSeleccion(recomendadosListos.map((p) => p.id)); setAviso(null); }} className="dispatch-use-recommendation">Usar recomendación</button>}
           {!pedidos.length && !ocupado ? <Link href="/pedidos" className="dispatch-assign"><span>Ver pedidos<small>Marcalos listos para armar la vuelta</small></span><DispatchIcon name="arrow" /></Link> : <button type="button" disabled={ocupado || !ids.length || !seleccionado} onClick={() => proponerAsignacion(cadeteId, ids)} className="dispatch-assign">{ocupado ? <><span className="dispatch-spinner" />Asignando…</> : <><span>{paso === 0 ? "Elegí uno o varios pedidos" : paso === 1 ? cadetes.length ? "Elegí un cadete" : "Sin cadetes disponibles" : `${seleccionado?.vuelta ? "Sumar" : "Asignar"} ${ids.length === 1 ? "pedido" : `${ids.length} pedidos`}`}{paso === 2 && <small>a {seleccionado?.full_name || "cadete"}</small>}</span><DispatchIcon name={paso === 2 ? "arrow" : paso === 0 ? "order" : "rider"} /></>}</button>}
           {ids.length > 0 && !recomendada && <p className="dispatch-manual-note">Vuelta manual · en el orden elegido</p>}
           {aviso && <p className={`dispatch-feedback is-${aviso.tipo}`} role={aviso.tipo === "error" ? "alert" : "status"}><DispatchIcon name={aviso.tipo === "success" ? "check" : "order"} /><span>{aviso.texto}</span></p>}
         </div>
       </div>
-    </div>
+    </div>;
+  return <section className={vistaServicio ? "dispatch dispatch-service" : "dispatch"} aria-label="Despacho de pedidos" aria-busy={ocupado} data-dragging={Boolean(arrastre)}>
+    {vistaServicio && <div className="service-next">
+      <div className="service-next-summary">
+        <h2>Próxima salida</h2>
+        {salida ? <>
+          <div className="service-order-numbers">{idsSalida.map(id => <strong key={id}>#{String(pedidosPorId.get(id)!.order_number).padStart(3, "0")}</strong>)}</div>
+          {typeof salida.durationSeconds === "number" && <p>{Math.ceil(salida.durationSeconds / 60)} min estimados hasta volver</p>}
+        </> : <p>{calculando ? "Armando vueltas…" : pedidos.length ? "Sin vuelta preparada" : "Esperando pedidos listos"}</p>}
+        {errorCalculo && <p role="alert">{errorCalculo}</p>}
+        {pedidos.length > 0 && onCalcular && (!salida || planDesactualizado) && <button className="dispatch-list-toggle" type="button" onClick={onCalcular} disabled={calculando || ocupado}>Organizar vueltas</button>}
+      </div>
+      <div className="service-next-actions">
+        <label>Cadete disponible<select value={cadeteSalida?.id ?? ""} onChange={e => setCadeteRapido(e.target.value)} disabled={!libres.length || ocupado}>
+          <option value="">{libres.length ? "Elegí un cadete" : "Sin cadetes disponibles"}</option>
+          {libres.map(c => <option key={c.id} value={c.id}>{c.full_name || "Cadete"}</option>)}
+        </select></label>
+        <button type="button" className="dispatch-assign" disabled={ocupado || !idsSalida.length || !cadeteSalida}
+          onClick={() => { if (cadeteSalida) proponerAsignacion(cadeteSalida.id, idsSalida); }}>
+          {ocupado ? "Asignando…" : "Asignar"}
+        </button>
+        {aviso && <p role={aviso.tipo === "error" ? "alert" : "status"}>{aviso.texto}</p>}
+      </div>
+    </div>}
+    {vistaServicio && listas.length > 1 && <details className="service-section">
+      <summary>Preparadas · {listas.length - 1}</summary>
+      <div className="dispatch-trip-legend">{listas.filter(grupo => grupo !== salida).map(grupo => <button type="button" key={grupo.label} disabled={ocupado}
+        onClick={() => { setGrupoRapido(claveGrupo(grupo)); setCadeteRapido(""); setAviso(null); }}>
+        <strong>{grupo.label}</strong><small>{grupo.stops.filter(p => pedidosPorId.has(p.id)).map(p => `#${pedidosPorId.get(p.id)!.order_number}`).join(" · ")}</small>
+      </button>)}</div>
+    </details>}
+    {vistaServicio && sinDireccion.length > 0 && <ul className="service-order-review" aria-label="Pedidos para revisar">
+      {sinDireccion.map(p => <li key={p.id}><strong>#{String(p.order_number).padStart(3, "0")}</strong><VerificarDireccionDelysoft id={p.id} address={p.delivery_address} number={String(p.order_number)} /></li>)}
+    </ul>}
+    {vistaServicio ? <details className="service-section" onToggle={event => setMapaAbierto(event.currentTarget.open)}>
+      <summary>Mapa y asignación manual</summary>
+      {mapaAbierto && workspace}
+    </details> : workspace}
+    {panelCocina}
     {arrastre && <div aria-hidden="true" className="dispatch-drag-preview" style={{ left: Math.max(8, Math.min(arrastre.x + 14, window.innerWidth - 150)), top: Math.max(8, Math.min(arrastre.y + 14, window.innerHeight - 60)) }}><DispatchIcon name="order" />{arrastre.cantidad} {arrastre.cantidad === 1 ? "pedido" : "pedidos"}</div>}
     <span className="sr-only" role="status">{arrastre ? `${arrastre.cantidad} pedidos. Soltá sobre un cadete disponible o presioná Escape para cancelar.` : ""}</span>
     <dialog ref={dialogo} onCancel={() => setConfirmacion(null)} aria-labelledby={tituloConfirmacion} className="dispatch-dialog">
-      <span className="dispatch-dialog-icon"><DispatchIcon name="map" /></span><h3 id={tituloConfirmacion}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "¿Sumar a esta vuelta?" : "¿Asignar con este recorrido?"}</h3><p>{!isFeasibleTrip((confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)) ? `La vuelta tendrá ${(confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)} pedidos; se recomiendan 3–4. Podés confirmarla como excepción.` : cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Se agregan al final del recorrido actual y pueden sumar desvíos." : "La selección cambia la recomendación y puede sumar desvíos."}</p>
+      <span className="dispatch-dialog-icon"><DispatchIcon name="map" /></span><h3 id={tituloConfirmacion}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "¿Sumar a esta vuelta?" : "¿Asignar con este recorrido?"}</h3><p>{!isFeasibleTrip((confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)) ? `La vuelta tendrá ${(confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)} pedidos; el máximo recomendado es 4. Podés confirmarla como excepción.` : cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Se agregan al final del recorrido actual y pueden sumar desvíos." : "La selección cambia la recomendación y puede sumar desvíos."}</p>
       {antiguosEnConfirmacion.length > 0 && <p className="dispatch-warning">Vas a dejar {antiguosEnConfirmacion.length} {antiguosEnConfirmacion.length === 1 ? "pedido más antiguo" : "pedidos más antiguos"} esperando. Revisá la selección antes de confirmar.</p>}
       <div className="dispatch-dialog-summary"><DispatchIcon name="rider" /><strong>{cadetes.find((c) => c.id === confirmacion?.courierId)?.full_name || "Cadete"}</strong><span>{confirmacion?.ids.length ?? 0} pedidos</span></div>
       <div className="dispatch-dialog-actions"><button type="button" autoFocus onClick={() => setConfirmacion(null)}>Volver</button><button type="button" onClick={() => { const pendiente = confirmacion; setConfirmacion(null); if (pendiente) void asignar(pendiente.courierId, pendiente.ids); }}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Sumar pedidos" : "Asignar igual"} <DispatchIcon name="arrow" /></button></div>

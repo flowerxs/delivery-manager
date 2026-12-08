@@ -32,9 +32,9 @@ export default function CerrarTurno() {
     return () => { activo = false; };
   }, []);
 
-  async function preparar() {
+  async function preparar(esCierreJornada: boolean) {
     setOcupado(true); setError(""); setResumen(null); setAceptaPendientes(false);
-    setCierreJornada(false);
+    setCierreJornada(esCierreJornada);
     solicitud.current = crypto.randomUUID();
     dialogo.current?.showModal();
     setAbierto(true);
@@ -83,18 +83,20 @@ export default function CerrarTurno() {
   const pendientes = Boolean(resumen && (resumen.pendientes > 0 || resumen.vueltas > 0));
   return <section className="rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <div><h2 className="text-lg font-bold">Cambio de turno</h2><p className="mt-1 text-sm text-[#765E73]">Cerrá la actividad del local y empezá el siguiente turno con todo limpio.</p></div>
-      <button type="button" disabled={ocupado} onClick={() => void preparar()} className="min-h-14 rounded-xl bg-[#FF8F7A] px-6 py-3 font-bold disabled:opacity-50">Cerrar turno</button>
+      <h2 className="text-lg font-bold">Turno del local</h2>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={ocupado} onClick={() => void preparar(false)} className="min-h-12 rounded-xl border border-[#D6C6D8] px-4 font-bold disabled:opacity-50">Cambiar turno del local</button>
+        <button type="button" disabled={ocupado} onClick={() => void preparar(true)} className="min-h-12 rounded-xl border border-[#D6C6D8] px-4 font-bold disabled:opacity-50">Cerrar jornada</button>
+      </div>
     </div>
     {error && !abierto && <p role="alert" className="mt-3">{error}</p>}
     <details className="mt-4"><summary onClick={() => void verHistorial()} className="flex min-h-12 cursor-pointer items-center font-semibold">Ver cierres anteriores</summary>
       {historial.length === 0 ? <p className="text-sm text-[#765E73]">No hay cierres cargados.</p> : <ul className="space-y-2">{historial.map((c) => <li key={c.id} className="rounded-xl bg-[#FAF7F1] p-3 text-sm"><strong>{c.is_day_close ? "Cierre de jornada" : "Cambio de turno"} · {new Date(c.closed_at).toLocaleString("es-UY")}</strong><p>{c.order_count} pedidos archivados · {c.kitchen_count} en cocina · {c.undelivered_count} sin entregar al cierre</p></li>)}</ul>}
     </details>
     <dialog ref={dialogo} onClose={() => setAbierto(false)} onCancel={(e) => { if (ocupado) e.preventDefault(); }} aria-labelledby="cerrar-turno-titulo" className="m-auto max-h-[85svh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-6 text-[#3A0F3D] backdrop:bg-black/60">
-      <h2 id="cerrar-turno-titulo" className="text-2xl font-bold">¿Cerrar el turno del local?</h2>
+      <h2 id="cerrar-turno-titulo" className="text-2xl font-bold">{cierreJornada ? "¿Cerrar la jornada?" : "¿Cambiar el turno del local?"}</h2>
       {ocupado && <p role="status" className="mt-4">Procesando…</p>}
       {resumen && <div className="mt-4 space-y-3">
-        <label className="block font-semibold">Tipo de cierre<select disabled={ocupado} value={cierreJornada ? "jornada" : "turno"} onChange={(e) => { setCierreJornada(e.target.value === "jornada"); setAceptaPendientes(false); }} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] px-3"><option value="turno">Cambio de turno · conservar acumulados de cadetes</option><option value="jornada">Cierre de jornada · 00:00 · finalizar todos los turnos</option></select></label>
         <p>Se archivarán {resumen.pedidos} pedidos y sus vueltas. Los cadetes quedarán no disponibles hasta volver a ingresar.</p>
         <p className="rounded-xl bg-[#B794F4]/20 p-4 font-semibold">{cierreJornada ? "Este es el cierre final del día: se finalizan todos los turnos de cadetes. Al ingresar para el día siguiente empezarán con cero pedidos y cero acumulado. El historial anterior queda archivado." : "Los turnos de trabajo y acumulados de los cadetes continúan. Por ejemplo, el de 15:00 a 23:00 conserva lo anterior al cierre de las 16:00."}</p>
         {pendientes && <div role="alert" className="rounded-xl border-2 border-[#FF8F7A] p-4"><strong>Hay actividad pendiente</strong><p className="mt-2">{resumen.cocina} pedidos en cocina · {resumen.pendientes} sin entregar en total · {resumen.vueltas} vueltas activas.</p><p className="mt-2">Al cerrar, estos pedidos se archivan y dejan de estar disponibles para repartir. El mapa queda vacío y se retiran las ubicaciones compartidas.</p>

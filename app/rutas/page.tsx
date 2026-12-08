@@ -289,7 +289,7 @@ export default function Rutas() {
           ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
-          courierIds: firmaCadetes ? firmaCadetes.split(",").slice(0, 3) : [],
+          courierIds: firmaCadetes ? firmaCadetes.split(",").slice(0, 40) : [],
         }),
       });
       const result = (await response.json()) as PropuestaVuelta & { error?: string };
@@ -315,7 +315,7 @@ export default function Rutas() {
   }, [firmaCadetes]);
 
   useEffect(() => {
-    if (!esOperaciones || cargando || pedidosListos.length < 3 || primerCalculoRef.current) return;
+    if (!esOperaciones || cargando || pedidosListos.length === 0 || primerCalculoRef.current) return;
     const timer = setTimeout(() => { if (!primerCalculoRef.current) void optimizarVuelta(); }, 0);
     return () => clearTimeout(timer);
   }, [esOperaciones, cargando, pedidosListos.length, optimizarVuelta]);
