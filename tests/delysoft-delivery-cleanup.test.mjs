@@ -7,7 +7,8 @@ test("delivery-only upgrade archives exactly the mistaken imports and refuses as
   const migration = await readFile(new URL("../supabase/delysoft_live_import.sql",import.meta.url),"utf8");
   const cleanup = await readFile(new URL("../supabase/delysoft_delivery_cleanup.sql",import.meta.url),"utf8");
   const bundle = await readFile(new URL("../supabase/delysoft_delivery_only.sql",import.meta.url),"utf8");
-  assert.equal(bundle.replace(/^\uFEFF/,"").trim(),`${migration}\n${cleanup}`.trim(),"regenerate the SQL bundle after changing either source file");
+  const normalize = (sql) => sql.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
+  assert.equal(normalize(bundle),normalize(`${migration}\n${cleanup}`),"regenerate the SQL bundle after changing either source file");
   const db = await PGlite.create();
   try {
     await db.exec(`create role authenticated;create role anon;create schema auth;create schema private;
