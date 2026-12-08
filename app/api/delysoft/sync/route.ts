@@ -68,6 +68,15 @@ export async function POST(request: Request) {
       console.error("[delysoft-sync] import", { code: error.code, message: error.message });
       throw new Error("import");
     }
+    if (!unchanged) {
+      console.info("[delysoft-sync] import completed", {
+        imported: result?.imported ?? 0,
+        updated: result?.updated ?? 0,
+        excluded: result?.excluded ?? 0,
+        review: result?.review ?? 0,
+        invalidNumbers: snapshot.invalidOrderNumbers ?? 0,
+      });
+    }
     // Only exact locations are accepted automatically. A bad address cannot stop new orders.
     const { data: unlocated, error: locationQueueError } = await db.from("delysoft_order_imports")
       .select("source_id,orders!inner(id,delivery_address,delivery_latitude,status)").eq("disposition", "imported").eq("orders.fulfillment_type", "delivery").is("orders.deleted_at", null)
