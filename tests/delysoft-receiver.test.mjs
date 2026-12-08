@@ -61,3 +61,19 @@ test("simultaneous manual and automatic consultations share a single request",as
   const r=receiver([{enabled:true,version:"one"}]);
   try{const first=r.control.refresh();assert.equal(r.control.refresh(),first);await first;assert.equal(r.requests,1);}finally{r.control.dispose();}
 });
+
+test("connection time only advances when the server confirms a fresh source consultation", async () => {
+  const r = receiver([
+    { enabled: true, sourceReadAt: "2026-12-08T17:08:00Z" },
+    { enabled: true, unchanged: true },
+    { enabled: true, unchanged: true, sourceReadAt: "2026-12-08T17:09:00Z" },
+  ]);
+  try {
+    await r.control.refresh();
+    assert.equal(r.status.lastSuccessAt, "2026-12-08T17:08:00Z");
+    await r.next();
+    assert.equal(r.status.lastSuccessAt, "2026-12-08T17:08:00Z");
+    await r.next();
+    assert.equal(r.status.lastSuccessAt, "2026-12-08T17:09:00Z");
+  } finally { r.control.dispose(); }
+});

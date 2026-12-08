@@ -56,7 +56,16 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
 
   const time = status.capturedAt ? new Date(status.capturedAt).toLocaleTimeString("es-UY", { timeZone: "America/Montevideo", hour: "2-digit", minute: "2-digit" }) : null;
   const pendientes = status.invalidOrderNumbers ?? 0;
-  if (!status.error && !status.paused && !pendientes) return null;
+  if (!status.error && !status.paused && !pendientes) {
+    return <div className="delysoft-statusbar mx-auto w-full max-w-7xl px-4 py-1.5 text-sm" role="status">
+      {status.enabled && ultimaConsulta ? <>
+        <span aria-hidden="true" className="mr-2 inline-block size-2 rounded-full bg-emerald-500 align-middle" />
+        <strong>Delysoft conectado</strong>
+        <span> · Última lectura {ultimaConsulta}</span>
+        {status.idle && time && <span> · Sin cambios desde la captura de las {time}</span>}
+      </> : status.message ?? "Consultando Delysoft…"}
+    </div>;
+  }
   return <section className="delysoft-statusbar px-4 py-2 text-sm" aria-label="Recepción de pedidos">
     <div className="delysoft-reception-alert mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5">
       <div className="min-w-0 flex-1">

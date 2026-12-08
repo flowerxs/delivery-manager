@@ -1,6 +1,6 @@
 export type DelysoftStatus = {
   enabled?: boolean; paused?: boolean; code?: string; message?: string; error?: string;
-  capturedAt?: string; lastSuccessAt?: string; version?: string; dataVersion?: string; idle?: boolean; unchanged?: boolean;
+  capturedAt?: string; sourceReadAt?: string; lastSuccessAt?: string; version?: string; dataVersion?: string; idle?: boolean; unchanged?: boolean;
   imported?: number; updated?: number; excluded?: number; located?: number;
   needsReview?: number; reviewNumbers?: number[];
   invalidOrderNumbers?: number;
@@ -56,7 +56,7 @@ export function startDelysoftReceiver(options: Options) {
     }
     if (!response.ok) throw new Error(result.error || "No se pudo consultar Delysoft.");
     enabled = result.enabled === true;
-    options.status(previous => ({ ...previous, ...result, code: undefined, error: undefined, paused: false, lastSuccessAt: enabled ? new Date().toISOString() : previous.lastSuccessAt }));
+    options.status(previous => ({ ...previous, ...result, code: undefined, error: undefined, paused: false, lastSuccessAt: enabled ? result.sourceReadAt ?? previous.lastSuccessAt : undefined }));
     if (enabled) {
       const changed = firstSuccess || (result.version !== undefined && result.version !== lastVersion)
         || (result.dataVersion !== undefined && result.dataVersion !== lastDataVersion)
