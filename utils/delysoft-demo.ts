@@ -13,9 +13,14 @@ function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delysoft devolvió datos no válidos.");
   return value as Record<string, unknown>;
 }
+export function delysoftPositiveInteger(value: unknown): number | null {
+  const number = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+  return typeof number === "number" && Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
 function integer(value: unknown, field: string) {
-  const number = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
-  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) {
+  const number = delysoftPositiveInteger(value);
+  if (number === null) {
     throw new Error(`Delysoft devolvió un identificador no válido (${field}).`);
   }
   return number;

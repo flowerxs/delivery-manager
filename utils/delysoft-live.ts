@@ -1,7 +1,7 @@
-import { parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
+import { delysoftPositiveInteger, parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
 
 export type LiveOrder = DelysoftDemoOrder & { date: string };
-export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[] };
+export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number };
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
 class SnapshotChanged extends Error {
@@ -43,6 +43,7 @@ export async function readDelysoftLive(call: Call, day = montevideoDate(), since
 
 async function readSnapshot(call: Call, day: string, since?: string): Promise<LiveSnapshot> {
   const orders = new Map<string, LiveOrder>();
+  let invalidOrderNumbers = 0;
   const cursors = new Set<string>();
   let cursor: string | null = null, version = "", capturedAt = "";
   for (let count = 0; count < 20; count++) {
@@ -58,7 +59,14 @@ async function readSnapshot(call: Call, day: string, since?: string): Promise<Li
       throw new ReadingUnavailable();
     }
     if (raw.modo !== "vivo") throw new Error("PC1 todavía no ofrece una lectura disponible.");
-    const page = parseDelysoftDemo({ ...raw, modo: "demo" }, false);
+    // An absent or malformed display number must not stop the rest of this snapshot.
+    // Keep malformed envelopes under strict validation and never fabricate a number.
+    const originals = Array.isArray(raw.pedidos) && raw.pedidos.length <= 50 ? raw.pedidos.filter(order => {
+      if (!order || typeof order !== "object" || Array.isArray(order) || delysoftPositiveInteger(order.numero) !== null) return true;
+      if (typeof order.fecha_local !== "string" || order.fecha_local.startsWith(`${day}T`)) invalidOrderNumbers++;
+      return raw.estado === "sin_cambios";
+    }) : raw.pedidos;
+    const page = parseDelysoftDemo({ ...raw, pedidos: originals, modo: "demo" }, false);
     if (!page.capturedAt || !Number.isFinite(Date.parse(page.capturedAt))) throw new Error("Falta la fecha de lectura de PC1.");
     if (version && (page.version !== version || page.capturedAt !== capturedAt)) throw new SnapshotChanged();
     version = page.version; capturedAt = page.capturedAt;
@@ -66,16 +74,16 @@ async function readSnapshot(call: Call, day: string, since?: string): Promise<Li
       if (cursor || !since || page.version !== since || page.nextCursor || page.orders.length) throw new Error("Delysoft devolvió una respuesta sin cambios no válida.");
       return { version, capturedAt, orders: [] };
     }
-    const originals = raw.pedidos as Record<string, unknown>[];
+    const validOrders = originals as Record<string, unknown>[];
     for (const [i, order] of page.orders.entries()) {
-      const date = originals[i].fecha_local;
+      const date = validOrders[i].fecha_local;
       if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(date) || !Number.isFinite(Date.parse(`${date}-03:00`))) throw new Error("Fecha del pedido no válida.");
       if (!date.startsWith(`${day}T`)) continue;
       const previous = orders.get(order.id);
       if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date });
     }
     cursor = page.nextCursor;
-    if (!cursor) return { version, capturedAt, orders: [...orders.values()] };
+    if (!cursor) return { version, capturedAt, orders: [...orders.values()], invalidOrderNumbers };
     if (cursors.has(cursor)) throw new Error("Delysoft repitió una página.");
     cursors.add(cursor);
   }

@@ -55,12 +55,14 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
   useEffect(() => () => publishDelysoftReview(emptyDelysoftReview()), []);
 
   const time = status.capturedAt ? new Date(status.capturedAt).toLocaleTimeString("es-UY", { timeZone: "America/Montevideo", hour: "2-digit", minute: "2-digit" }) : null;
-  if (!status.error && !status.paused) return null;
+  const pendientes = status.invalidOrderNumbers ?? 0;
+  if (!status.error && !status.paused && !pendientes) return null;
   return <section className="delysoft-statusbar px-4 py-2 text-sm" aria-label="Recepción de pedidos">
     <div className="delysoft-reception-alert mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <p role="alert" className="font-bold">{status.paused ? "Recepción de Delysoft pausada" : "No entran pedidos nuevos de Delysoft"}</p>
+        <p role="alert" className="font-bold">{status.paused ? "Recepción de Delysoft pausada" : status.error ? "No entran pedidos nuevos de Delysoft" : `${pendientes} ${pendientes === 1 ? "comanda sin número válido" : "comandas sin número válido"}`}</p>
         <p>{ultimaConsulta ? `Última consulta exitosa ${ultimaConsulta}.` : "Los pedidos guardados siguen disponibles."}</p>
+        {!status.error && !!pendientes && <p>Las demás comandas se recibieron. Revisá en Delysoft las que quedaron sin número.</p>}
         {status.error && <details className="mt-1">
           <summary className="w-fit cursor-pointer underline underline-offset-2">Ver detalle</summary>
           <p className="mt-1 break-words">{status.error}{time && status.code !== "PC1_STALE" ? ` · Última captura ${time}` : ""}</p>

@@ -3,6 +3,7 @@ export type DelysoftStatus = {
   capturedAt?: string; lastSuccessAt?: string; version?: string; dataVersion?: string; idle?: boolean; unchanged?: boolean;
   imported?: number; updated?: number; excluded?: number; located?: number;
   needsReview?: number; reviewNumbers?: number[];
+  invalidOrderNumbers?: number;
   missingAddressCount?: number; missingAddressNumbers?: number[];
 };
 
@@ -32,12 +33,12 @@ export function startDelysoftReceiver(options: Options) {
   let lastDataVersion: string | undefined;
   let firstSuccess = true;
 
-  async function receive() {
+  async function receive(force: boolean) {
     const session = await options.getSession();
     if (disposed) return true;
     if (session?.user.id !== options.userId) throw new Error("La sesión del mostrador venció. Volvé a iniciar sesión.");
     const response = await request("/api/delysoft/sync", {
-      method: "POST", headers: { Authorization: `Bearer ${session.access_token}`, ...(firstSuccess ? { "X-Delysoft-Full-Read": "1" } : {}) },
+      method: "POST", headers: { Authorization: `Bearer ${session.access_token}`, ...(firstSuccess || force ? { "X-Delysoft-Full-Read": "1" } : {}) },
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(60000)]),
       cache: "no-store",
     });
@@ -65,7 +66,7 @@ export function startDelysoftReceiver(options: Options) {
       firstSuccess = false;
       if (changed) options.changed();
     }
-    return true;
+    return !result.invalidOrderNumbers;
   }
 
   function cycle(force = false): Promise<boolean> {
@@ -75,7 +76,7 @@ export function startDelysoftReceiver(options: Options) {
     // Defer work one microtask so even a synchronous failure releases pending correctly.
     pending = Promise.resolve().then(async () => {
       if (disposed) return true;
-      try { return force || options.visible() ? await receive() : true; }
+      try { return force || options.visible() ? await receive(force) : true; }
       catch (error) {
         if (!disposed) options.status(previous => ({ ...previous, code: undefined, error: error instanceof Error ? error.message : "No se pudo consultar Delysoft." }));
         return false;

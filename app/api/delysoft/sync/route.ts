@@ -50,6 +50,7 @@ export async function POST(request: Request) {
     const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined);
     const age = Date.now() - Date.parse(snapshot.capturedAt);
     const unchanged = snapshot.version === state.version;
+    if (snapshot.invalidOrderNumbers) console.warn("[delysoft-sync] orders without valid numbers", { count: snapshot.invalidOrderNumbers });
     const missingAddresses = missingDeliveryAddresses(snapshot.orders);
     const addressIssues = fullRead || !unchanged ? {
       missingAddressCount: missingAddresses.length,
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
       const order = item.orders as unknown as { delysoft_order_number: number } | null;
       return order ? [order.delysoft_order_number] : [];
     });
-    return Response.json({ enabled: true, version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, located, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues }, { headers });
+    return Response.json({ enabled: true, version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, located, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues, invalidOrderNumbers: snapshot.invalidOrderNumbers }, { headers });
   } catch (error) {
     console.error("[delysoft-sync] failed", error instanceof Error ? error.message : "unknown");
     if (error instanceof Error && ["DelysoftSnapshotChangedError", "DelysoftReadingUnavailableError"].includes(error.name)) {

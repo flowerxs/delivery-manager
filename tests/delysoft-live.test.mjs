@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
-import { parseDelysoftDemo } from "../utils/delysoft-demo.ts";
+import { delysoftPositiveInteger, parseDelysoftDemo } from "../utils/delysoft-demo.ts";
 import { locateDelysoftAddress } from "../utils/delysoft-address.ts";
 import { withDelysoftNumbers } from "../utils/order-numbers.ts";
 
 const code = ts.transpileModule(await readFile(new URL("../utils/delysoft-live.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const exports = {};
-new Function("require", "exports", code)(() => ({ parseDelysoftDemo }), exports);
+new Function("require", "exports", code)(() => ({ delysoftPositiveInteger, parseDelysoftDemo }), exports);
 const { isPedidosYa, isNonDelivery, montevideoDate, readDelysoftLive } = exports;
 const fixture = JSON.parse(await readFile(new URL("./fixtures/delysoft-demo.json", import.meta.url), "utf8"));
 function page() { const p = structuredClone(fixture); p.modo = "vivo"; p.capturado_en = "2026-12-04T15:00:00Z"; p.pedidos[0].fecha_local = "2026-12-04T11:37:00.000"; return p; }
@@ -157,4 +157,14 @@ test("live receipt accepts numeric strings and ignores unused movement identifie
   assert.deepEqual(result.orders[0].movements, []);
   p.pedidos[0].id = "invalid";
   await assert.rejects(readDelysoftLive(async () => p, "2026-12-04"), /pedido\.id/);
+});
+
+test("a comanda with an invalid number does not block valid comandas on the same page", async () => {
+  const p = page();
+  const valid = p.pedidos[0];
+  p.pedidos.unshift({ ...valid, id: 999, numero: 0 });
+  p.pedidos.push({ ...valid, id: 1000, numero: " 014 " });
+  const result = await readDelysoftLive(async () => p, "2026-12-04");
+  assert.equal(result.invalidOrderNumbers, 1);
+  assert.deepEqual(result.orders.map(order => order.number), [valid.numero, 14]);
 });
