@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
+import { createClient } from "../../utils/supabase/client";
+import { registerManualRefresh } from "../../utils/supabase/manual-refresh";
+import { paymentLabel } from "../../utils/order-payments";
 import DisponibilidadCadete from "./DisponibilidadCadete";
 
 type Pedido = {
@@ -23,6 +26,24 @@ type Props = {
 const accion = "flex min-h-14 w-full items-center justify-center gap-3 rounded-2xl px-5 py-4 text-base font-bold disabled:opacity-50";
 
 export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFinalizar, onEntregar, gps }: Props) {
+  const [payments, setPayments] = useState<Record<string, string>>({});
+  const [paymentError, setPaymentError] = useState(false);
+  const routeIds = rutas.map(route => route.id).sort().join(",");
+  const paymentOrderKey = rutas.flatMap(route => route.route_orders.flatMap(stop => stop.orders ? [route.id + "/" + stop.orders.id] : [])).sort().join(",");
+  useEffect(() => {
+    if (!routeIds) return;
+    let disposed = false;
+    const refresh = async () => {
+    const { data, error } = await createClient().from("order_payment_methods").select("order_id,route_id,method").in("route_id", routeIds.split(","));
+      if (disposed) return true;
+      setPaymentError(Boolean(error));
+      setPayments(Object.fromEntries((data ?? []).map(row => [row.route_id + "/" + row.order_id, row.method])));
+      return !error;
+    };
+    void refresh();
+    const unregister = registerManualRefresh(refresh);
+    return () => { disposed = true; unregister(); };
+  }, [routeIds, paymentOrderKey]);
   const [entregaId, setEntregaId] = useState<string | null>(null);
   const [confirmarId, setConfirmarId] = useState<string | null>(null);
   return (
@@ -58,6 +79,7 @@ export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFin
               <p className="text-sm font-bold uppercase tracking-wider text-[#765E73]">{mostrandoEntrega ? "Confirmación de entrega" : "Próxima parada"}</p>
               <h2 className="mt-2 break-words text-2xl font-bold leading-tight">{siguiente.delivery_address}</h2>
               <p className="mt-3 text-base">Pedido #{String(siguiente.order_number).padStart(3, "0")} · {siguiente.customer_name}</p>
+              <p className="route-payment" role={paymentError ? "status" : undefined}>{paymentError ? "No se pudo consultar el pago. Confirmá con el local." : payments[ruta.id + "/" + siguiente.id] === "paid" ? "PAGO · Ya pagado" : "Pago: " + paymentLabel(payments[ruta.id + "/" + siguiente.id])}</p>
               <p className="mt-1 text-base text-[#765E73]">{siguiente.zone} · {pendientes.length} {pendientes.length === 1 ? "parada pendiente" : "paradas pendientes"}</p>
               <div className="mt-6 space-y-3">
                 {ruta.status === "assigned" ? <button type="button" disabled={ocupado} className={`${accion} bg-[#FF8F7A] text-[#3A0F3D]`} onClick={() => void onIniciar(ruta)}>Iniciar vuelta →</button> : mostrandoEntrega ? <>
@@ -84,7 +106,7 @@ export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFin
             {ruta.status === "on_route" && gps(ruta)}
             <details className="mt-5 border-t border-[#E8DCE7] pt-3">
               <summary className="flex min-h-14 cursor-pointer items-center text-base font-semibold">Ver todas las paradas ({pedidos.length})</summary>
-              <ol className="space-y-3">{pedidos.map((p, i) => <li key={p.id} className="rounded-xl bg-[#FAF7F1] p-4 text-base"><strong>{i + 1}. {p.delivery_address}</strong><p className="mt-1 text-sm text-[#765E73]">#{p.order_number} · {p.status === "delivered" ? "Entregado" : "Pendiente"}</p></li>)}</ol>
+              <ol className="space-y-3">{pedidos.map((p, i) => <li key={p.id} className="rounded-xl bg-[#FAF7F1] p-4 text-base"><strong>{i + 1}. {p.delivery_address}</strong><p className="mt-1 text-sm text-[#765E73]">#{p.order_number} · {p.status === "delivered" ? "Entregado" : "Pendiente"} · {paymentLabel(payments[ruta.id + "/" + p.id])}</p></li>)}</ol>
             </details>
           </div>
         </article>;

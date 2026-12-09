@@ -58,7 +58,10 @@ export async function POST(request: Request) {
     } : {};
     if (age > 15 * 60000 && !unchanged) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
     if (age < -5 * 60000) return Response.json({ error: "La fecha de lectura de PC1 no es válida. Revisá el reloj del equipo y el lector." }, { status: 503, headers });
-    const { data: result, error } = unchanged ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
+    // A full read also enriches observations on tickets already imported at this revision.
+    // Never replay stale snapshots just to backfill metadata.
+    const refreshObservations = fullRead && age <= 15 * 60000 && snapshot.orders.some(order => Object.hasOwn(order, "notes"));
+    const { data: result, error } = unchanged && !refreshObservations ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
       // The existing orders table requires a non-null phone. Missing contact stays empty,
       // not a made-up number; this also works with the SQL already installed by the store.
       p_orders: snapshot.orders.map((order) => ({ ...order, phone: order.phone ?? "" })), p_version: snapshot.version, p_captured_at: snapshot.capturedAt,

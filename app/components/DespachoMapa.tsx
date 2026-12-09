@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
 import DispatchIcon from "./DispatchIcon";
+import AsignarConPago from "./AsignarConPago";
+import { inferredPayments, paymentPayload, type PaymentMethod } from "../../utils/order-payments";
 import VerificarDireccionDelysoft from "./VerificarDireccionDelysoft";
 import { createClient } from "../../utils/supabase/client";
 import type { DispatchCourier } from "../../utils/dispatch-couriers";
 import { isFeasibleTrip, TRIP_COLORS } from "../../utils/trip-groups";
 import { olderOrdersLeftBehind } from "../../utils/order-age";
 
-type Pedido = { id: string; order_number: number; customer_name: string; delivery_address: string; delivery_latitude: number | null; delivery_longitude: number | null; zone: string; created_at?: string };
+type Pedido = { id: string; order_number: number; customer_name: string; delivery_address: string; delivery_latitude: number | null; delivery_longitude: number | null; zone: string; created_at?: string; delivery_notes?: string | null };
 type Cadete = DispatchCourier;
 export type PropuestaMapa = { courierId: string | null; stops: { id: string; delivery_latitude?: number | null; delivery_longitude?: number | null }[]; color?: string; label?: string; feasible?: boolean; durationSeconds?: number };
 const SIN_PROPUESTAS: PropuestaMapa[] = [];
-type Confirmacion = { courierId: string; ids: string[] };
+type Confirmacion = { courierId: string; ids: string[]; warning: boolean };
 
 export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina, vistaServicio = false }: {
   pedidos: Pedido[]; cadetes: Cadete[]; propuestas?: PropuestaMapa[]; onAsignado: () => Promise<unknown>;
@@ -39,13 +41,8 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   const arrastreIds = useRef<string[]>([]);
   const [arrastre, setArrastre] = useState<{ x: number; y: number; cantidad: number; destino: string | null } | null>(null);
   const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
-  const dialogo = useRef<HTMLDialogElement>(null);
-  const tituloConfirmacion = useId();
   const listaId = useId();
-  useEffect(() => {
-    if (confirmacion) dialogo.current?.showModal();
-    else dialogo.current?.close();
-  }, [confirmacion]);
+
 
   const pedidosPorId = useMemo(() => new Map(pedidos.map((p) => [p.id, p])), [pedidos]);
   const grupos = useMemo(() => propuestas.flatMap((propuesta, index) => isFeasibleTrip(propuesta.stops.length) && propuesta.feasible !== false
@@ -99,45 +96,51 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
       return vigentes.includes(id) ? vigentes.filter((actual) => actual !== id) : [...vigentes, id];
     });
   }
-  async function asignar(destino = cadeteId, pedidosIds = ids) {
-    if (enviando.current) return;
+  async function asignar(destino: string, pedidosIds: string[], pagos: Record<string, PaymentMethod>): Promise<string | null> {
+    if (enviando.current) return "Ya se está asignando esta vuelta.";
     const cadete = cadetes.find((c) => c.id === destino);
-    if (!cadete) { setAviso({ tipo: "error", texto: "Este cadete ya no está disponible. Elegí otro." }); return; }
-    if (!pedidosIds.length) return;
+    if (!cadete) return "Este cadete ya no está disponible. Elegí otro.";
+    if (!pedidosIds.length) return "Elegí los pedidos para asignar.";
     if (pedidosIds.some((id) => !pedidosPorId.has(id))) {
-      setAviso({ tipo: "error", texto: "Un pedido cambió de estado. Revisá la selección." }); return;
+      return "Un pedido cambió de estado. Revisá la selección.";
     }
     enviando.current = true; setOcupado(true); setAviso(null);
     let confirmado = false;
     try {
-      const { error } = await createClient().rpc("assign_delivery_route", { p_courier_id: cadete.id, p_order_ids: pedidosIds });
+      const { error } = await createClient().rpc("assign_delivery_route_with_payment", { p_courier_id: cadete.id, p_order_ids: pedidosIds, p_payment_methods: paymentPayload(pedidosIds, pagos) });
       if (error) {
+        if (error.code === "PGRST202" || error.code === "42P01") throw new Error("Falta habilitar el registro de pagos. Avisá al administrador.");
         if (cadete.vuelta && error.message.includes("ya tiene una vuelta activa")) {
           throw new Error("Falta habilitar en Supabase la opción de sumar pedidos a una vuelta. Aplicá add_orders_to_assigned_route.sql.");
         }
         throw new Error(error.message);
       }
-      confirmado = true;
+      confirmado = true; setConfirmacion(null);
       setSeleccion([]); setCadeteId(""); setGrupoRapido(null); setCadeteRapido(""); setPedidoManualId(null);
       setAviso({ tipo: "success", texto: `${cadete.vuelta ? "Pedidos sumados a la vuelta de" : "Vuelta asignada a"} ${cadete.full_name || "cadete"} · ${pedidosIds.length} ${pedidosIds.length === 1 ? "pedido" : "pedidos"}` });
       const actualizado = await onAsignado();
       if (actualizado === false) setAviso({ tipo: "info", texto: "Vuelta asignada. Tocá Actualizar para ver los datos nuevos." });
       window.dispatchEvent(new Event("operaciones:actualizar"));
+      return null;
     } catch (error) {
       setAviso({ tipo: confirmado ? "info" : "error", texto: confirmado ? "Vuelta asignada. Tocá Actualizar para ver los datos nuevos." : error instanceof Error ? error.message : "No se pudo asignar. Intentá de nuevo." });
+      return confirmado ? null : error instanceof Error ? error.message : "No se pudo asignar.";
     } finally { enviando.current = false; setOcupado(false); }
   }
   function proponerAsignacion(destino: string, pedidosIds: string[]) {
-    if (pedidosIds.some(id => sinDireccion.some(p => p.id === id)) || olderOrdersLeftBehind(pedidos, pedidosIds).length) {
-      setConfirmacion({ courierId: destino, ids: pedidosIds });
-      return;
-    }
-    const propuesta = propuestas.find((p) => p.courierId === destino);
-    const listos = propuesta?.stops.filter((p) => pedidosPorId.has(p.id));
-    const total = pedidosIds.length + (cadetes.find((c) => c.id === destino)?.vuelta?.cantidad ?? 0);
-    if (!isFeasibleTrip(total) || (planCalculado && !esGrupoRecomendado(pedidosIds)) || cadetes.find((c) => c.id === destino)?.vuelta || (listos && (listos.length !== pedidosIds.length || pedidosIds.some((id, i) => listos[i]?.id !== id)))) {
-      setConfirmacion({ courierId: destino, ids: pedidosIds });
-    } else void asignar(destino, pedidosIds);
+    if (enviando.current || confirmacion || !pedidosIds.length) return;
+    const propuesta = propuestas.find(p => p.courierId === destino);
+    const listos = propuesta?.stops.filter(p => pedidosPorId.has(p.id));
+    const cadete = cadetes.find(c => c.id === destino);
+    const total = pedidosIds.length + (cadete?.vuelta?.cantidad ?? 0);
+    const warning = pedidosIds.some(id => sinDireccion.some(p => p.id === id)) || olderOrdersLeftBehind(pedidos, pedidosIds).length > 0
+      || !isFeasibleTrip(total) || (planCalculado && !esGrupoRecomendado(pedidosIds)) || Boolean(cadete?.vuelta)
+      || Boolean(listos && (listos.length !== pedidosIds.length || pedidosIds.some((id, i) => listos[i]?.id !== id)));
+    const orders = pedidosIds.flatMap(id => pedidosPorId.get(id) ? [pedidosPorId.get(id)!] : []);
+    const automatic = inferredPayments(orders);
+    if (!warning && orders.length === pedidosIds.length && pedidosIds.every(id => automatic[id])) {
+      void asignar(destino, pedidosIds, automatic).then(error => { if (error) setAviso({ tipo: "error", texto: error }); });
+    } else setConfirmacion({ courierId: destino, ids: pedidosIds, warning });
   }
   function arrastrar(id: string, fase: "inicio" | "mover" | "soltar" | "cancelar", x: number, y: number) {
     if (enviando.current || confirmacion) return;
@@ -239,12 +242,13 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     {panelCocina}
     {arrastre && <div aria-hidden="true" className="dispatch-drag-preview" style={{ left: Math.max(8, Math.min(arrastre.x + 14, window.innerWidth - 150)), top: Math.max(8, Math.min(arrastre.y + 14, window.innerHeight - 60)) }}><DispatchIcon name="order" />{arrastre.cantidad} {arrastre.cantidad === 1 ? "pedido" : "pedidos"}</div>}
     <span className="sr-only" role="status">{arrastre ? `${arrastre.cantidad} pedidos. Soltá sobre un cadete disponible o presioná Escape para cancelar.` : ""}</span>
-    <dialog ref={dialogo} onCancel={() => setConfirmacion(null)} aria-labelledby={tituloConfirmacion} className="dispatch-dialog">
-      <span className="dispatch-dialog-icon"><DispatchIcon name="map" /></span><h3 id={tituloConfirmacion}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "¿Sumar a esta vuelta?" : "¿Asignar con este recorrido?"}</h3><p>{!isFeasibleTrip((confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)) ? `La vuelta tendrá ${(confirmacion?.ids.length ?? 0) + (cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta?.cantidad ?? 0)} pedidos; el máximo recomendado es 4. Podés confirmarla como excepción.` : cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Se agregan al final del recorrido actual y pueden sumar desvíos." : "La selección cambia la recomendación y puede sumar desvíos."}</p>
-      {confirmacion?.ids.some(id => sinDireccion.some(p => p.id === id)) && <p className="dispatch-warning">Confirmá la dirección con la comanda antes de enviar. La tarifa queda pendiente y el pedido no se puede optimizar en el mapa.</p>}
-      {antiguosEnConfirmacion.length > 0 && <p className="dispatch-warning">Vas a dejar {antiguosEnConfirmacion.length} {antiguosEnConfirmacion.length === 1 ? "pedido más antiguo" : "pedidos más antiguos"} esperando. Revisá la selección antes de confirmar.</p>}
-      <div className="dispatch-dialog-summary"><DispatchIcon name="rider" /><strong>{cadetes.find((c) => c.id === confirmacion?.courierId)?.full_name || "Cadete"}</strong><span>{confirmacion?.ids.length ?? 0} pedidos</span></div>
-      <div className="dispatch-dialog-actions"><button type="button" autoFocus onClick={() => setConfirmacion(null)}>Volver</button><button type="button" onClick={() => { const pendiente = confirmacion; setConfirmacion(null); if (pendiente) void asignar(pendiente.courierId, pendiente.ids); }}>{cadetes.find((c) => c.id === confirmacion?.courierId)?.vuelta ? "Sumar pedidos" : "Asignar igual"} <DispatchIcon name="arrow" /></button></div>
-    </dialog>
+    {confirmacion && <AsignarConPago orders={confirmacion.ids.flatMap(id => pedidosPorId.get(id) ? [pedidosPorId.get(id)!] : [])}
+      courierName={cadetes.find(c => c.id === confirmacion.courierId)?.full_name || "Cadete"} onCancel={() => setConfirmacion(null)}
+      onConfirm={pagos => asignar(confirmacion.courierId, confirmacion.ids, pagos)}>
+      {confirmacion.warning && <p className="dispatch-warning">Revisá la vuelta: puede cambiar el recorrido recomendado o sumar pedidos a una salida existente.</p>}
+      {confirmacion.ids.some(id => sinDireccion.some(p => p.id === id)) && <p className="dispatch-warning">Confirmá la dirección con la comanda antes de enviar. La tarifa queda pendiente.</p>}
+      {antiguosEnConfirmacion.length > 0 && <p className="dispatch-warning">Quedan {antiguosEnConfirmacion.length} pedidos más antiguos esperando.</p>}
+    </AsignarConPago>}
+
   </section>;
 }

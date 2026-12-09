@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { missingDeliveryAddresses } from "../utils/delysoft-source-issues.ts";
 
 const code = ts.transpileModule(await readFile(new URL("../app/api/delysoft/sync/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false } = {}) {
+async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false, observations = false } = {}) {
   const calls = [], rpcCalls = [], clientTokens = [];
   const capturedAt = new Date(Date.now() - (stale ? 3600000 : 1000)).toISOString();
   const state = { enabled, delivery_only: deliveryOnly, version: "a".repeat(64), captured_at: capturedAt, last_run_at: recent ? new Date().toISOString() : null };
@@ -27,7 +27,7 @@ async function invoke({ role = "operations", auth = true, enabled = true, delive
     if (path.endsWith("supabase/server")) return { createClient: async (token) => { clientTokens.push(token); return db; } };
     if (path.endsWith("supabase/jwks")) return { SUPABASE_JWKS: {} };
     if (path.endsWith("misushi-mcp")) return { callMisushiTool: () => {} };
-    if (path.endsWith("delysoft-live")) return { readDelysoftLive: async (...args) => { calls.push(args); return { capturedAt, version: (unchanged ? "a" : "b").repeat(64), orders: unchanged ? [] : [{ id: "123", address: "Server source", phone: null }, { id: "124", address: "Other source", phone: "090000000" }] }; } };
+    if (path.endsWith("delysoft-live")) return { readDelysoftLive: async (...args) => { calls.push(args); return { capturedAt, version: (unchanged ? "a" : "b").repeat(64), orders: unchanged && !observations ? [] : [{ id: "123", address: "Server source", phone: null, ...(observations ? { notes: "SOLICITA POS" } : {}) }, { id: "124", address: "Other source", phone: "090000000" }] }; } };
     if (path.endsWith("delysoft-address")) return { locateDelysoftAddress: async () => null };
     throw new Error(path);
   }, exports);
@@ -72,4 +72,11 @@ test("a successful new version is returned so screens can detect newly committed
 
 test("a new screen requests a complete server snapshot for source issue diagnostics",async()=>{
   const r=await invoke({fullRead:true,recent:true});assert.equal(r.status,200);assert.equal(r.calls.length,1);assert.equal(r.calls[0][2],undefined);assert.equal(r.result.missingAddressCount,0);
+});
+
+test("a full fresh read enriches observations without waiting for a new ticket revision", async()=>{
+ const r=await invoke({fullRead:true,unchanged:true,observations:true});
+ assert.equal(r.status,200);assert.equal(r.rpcCalls.length,1);assert.equal(r.rpcCalls[0].args.p_orders[0].notes,"SOLICITA POS");
+ const stale=await invoke({fullRead:true,unchanged:true,observations:true,stale:true});
+ assert.equal(stale.status,200);assert.equal(stale.rpcCalls.length,0);
 });

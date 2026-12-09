@@ -3,6 +3,7 @@
 begin;
 
 alter table public.orders add column if not exists delysoft_order_number bigint;
+alter table public.orders add column if not exists delivery_notes text;
 
 -- Survives operating-shift cleanup: a removed order must not come back from the next snapshot.
 create table if not exists public.delysoft_order_imports (
@@ -14,6 +15,8 @@ create table if not exists public.delysoft_order_imports (
   updated_at timestamptz not null default clock_timestamp()
 );
 alter table public.delysoft_order_imports add column if not exists location_attempted_at timestamptz;
+-- Existing exclusions stay closed to automatic retry; only future missing-address reads opt in.
+alter table public.delysoft_order_imports add column if not exists awaiting_delivery_address boolean not null default false;
 alter table public.delysoft_order_imports drop constraint if exists delysoft_order_imports_disposition_check;
 alter table public.delysoft_order_imports add constraint delysoft_order_imports_disposition_check
   check (disposition in ('imported', 'excluded_pya', 'excluded_non_delivery', 'cancelled', 'review', 'closed'));
@@ -98,13 +101,6 @@ begin
        or v_date > (clock_timestamp() at time zone 'America/Montevideo') + interval '5 minutes' then continue; end if;
     if exists(select 1 from public.order_local_overrides h where h.source_id=v_id
       and (h.handling='deleted' or not exists(select 1 from public.orders o where o.id=h.order_id))) then continue; end if;
-    select * into v_old from public.delysoft_order_imports where source_id = v_id;
-    if found and (v_old.revision > v_revision or (v_old.revision = v_revision and v_old.disposition <> 'review')) then continue; end if;
-    if v_old.source_id is not null and v_old.order_id is null and v_old.disposition in ('imported','closed','review') then
-      update public.delysoft_order_imports set revision=v_revision, disposition='closed', updated_at=clock_timestamp() where source_id=v_id;
-      continue;
-    end if;
-    if v_closed_at is not null and v_date <= (v_closed_at at time zone 'America/Montevideo') then continue; end if;
     -- Repeat the exclusion in SQL; it cannot depend solely on client/server filtering.
     v_pya := upper(translate(v_address,'áéíóúÁÉÍÓÚ','aeiouAEIOU')) ~ '\mCADETERIA[[:space:]:–—-]+PYA\M|\mPEDIDOS[[:space:]_-]*YA\M';
     v_marker := upper(translate(v_address,'áéíóúÁÉÍÓÚ','aeiouAEIOU'));
@@ -114,6 +110,22 @@ begin
       or v_marker ~ '^(RETIRA( EN EL LOCAL)?|RETIRO( EN EL LOCAL)?|MOSTRADOR|MESA(\s+(NRO\.?\s*)?[0-9]+)?)$';
     v_cancelled := coalesce((v_record->>'cancelled')::boolean,false)
       or coalesce((v_record->>'returned')::boolean,false) or coalesce((v_record->>'creditNote')::boolean,false);
+    select * into v_old from public.delysoft_order_imports where source_id = v_id;
+    -- Observations can be enriched without changing the ticket revision.
+    -- Keep this metadata-only refresh separate from assignment and delivery fees.
+    if v_old.order_id is not null and v_old.revision=v_revision and v_record ? 'notes' then
+      update public.orders set delivery_notes=nullif(btrim(left(v_record->>'notes',4000)),'')
+      where id=v_old.order_id and delivery_notes is distinct from nullif(btrim(left(v_record->>'notes',4000)),'');
+    end if;
+    if v_old.source_id is not null and (v_old.revision > v_revision or (v_old.revision = v_revision
+      and v_old.disposition <> 'review'
+      and not (v_old.disposition='excluded_non_delivery' and v_old.awaiting_delivery_address
+        and (v_marker not in ('','SIN DIRECCION') or v_cancelled)))) then continue; end if;
+    if v_old.source_id is not null and v_old.order_id is null and v_old.disposition in ('imported','closed','review') then
+      update public.delysoft_order_imports set revision=v_revision, disposition='closed', updated_at=clock_timestamp() where source_id=v_id;
+      continue;
+    end if;
+    if v_closed_at is not null and v_date <= (v_closed_at at time zone 'America/Montevideo') then continue; end if;
     select * into v_order from public.orders where id = v_old.order_id for update;
 
     if v_pya or v_non_delivery or v_cancelled then
@@ -123,9 +135,11 @@ begin
         continue; -- Staff must cancel the trip first; never silently change courier earnings.
       end if;
       if v_order.id is not null then delete from public.orders where id=v_order.id; end if;
-      insert into public.delysoft_order_imports(source_id,revision,source_date,disposition)
-      values(v_id,v_revision,v_date,case when v_pya then 'excluded_pya' when v_non_delivery then 'excluded_non_delivery' else 'cancelled' end)
-      on conflict(source_id) do update set revision=excluded.revision,order_id=null,disposition=excluded.disposition,updated_at=clock_timestamp();
+      insert into public.delysoft_order_imports(source_id,revision,source_date,disposition,awaiting_delivery_address)
+      values(v_id,v_revision,v_date,case when v_pya then 'excluded_pya' when v_non_delivery then 'excluded_non_delivery' else 'cancelled' end,
+        not v_pya and not v_cancelled and v_marker in ('','SIN DIRECCION'))
+      on conflict(source_id) do update set revision=excluded.revision,order_id=null,disposition=excluded.disposition,
+        awaiting_delivery_address=excluded.awaiting_delivery_address,updated_at=clock_timestamp();
       v_excluded := v_excluded + 1;
       continue;
     end if;
@@ -138,6 +152,7 @@ begin
       end if;
       update public.orders set
         delysoft_order_number=(v_record->>'number')::bigint,
+        delivery_notes=case when v_record ? 'notes' then nullif(btrim(left(v_record->>'notes',4000)),'') else delivery_notes end,
         customer_name=coalesce(nullif(v_record->>'customer',''),'Cliente Delysoft'), customer_phone=coalesce(v_record->>'phone',''),
         delivery_address=v_address,
         delivery_latitude=case when delivery_address=v_address then delivery_latitude else null end,
@@ -146,15 +161,15 @@ begin
         delivery_fee=case when delivery_address=v_address then delivery_fee else null end,
         zone=case when delivery_address=v_address then zone else 'Verificar dirección' end
       where id=v_order.id;
-      update public.delysoft_order_imports set revision=v_revision,disposition='imported',updated_at=clock_timestamp() where source_id=v_id;
+      update public.delysoft_order_imports set revision=v_revision,disposition='imported',awaiting_delivery_address=false,updated_at=clock_timestamp() where source_id=v_id;
       v_updated := v_updated + 1;
     else
-      insert into public.orders(delysoft_order_number,customer_name,customer_phone,delivery_address,zone,status,created_at)
-      values((v_record->>'number')::bigint,coalesce(nullif(v_record->>'customer',''),'Cliente Delysoft'),coalesce(v_record->>'phone',''),v_address,'Verificar dirección','preparing',v_date at time zone 'America/Montevideo')
+      insert into public.orders(delysoft_order_number,customer_name,customer_phone,delivery_address,zone,status,created_at,delivery_notes)
+      values((v_record->>'number')::bigint,coalesce(nullif(v_record->>'customer',''),'Cliente Delysoft'),coalesce(v_record->>'phone',''),v_address,'Verificar dirección','preparing',v_date at time zone 'America/Montevideo',nullif(btrim(left(v_record->>'notes',4000)),''))
       returning id into v_new_id;
       insert into public.delysoft_order_imports(source_id,revision,source_date,order_id,disposition)
       values(v_id,v_revision,v_date,v_new_id,'imported')
-      on conflict(source_id) do update set revision=excluded.revision,order_id=excluded.order_id,disposition='imported',updated_at=clock_timestamp();
+      on conflict(source_id) do update set revision=excluded.revision,order_id=excluded.order_id,disposition='imported',awaiting_delivery_address=false,updated_at=clock_timestamp();
       v_imported := v_imported + 1;
     end if;
   end loop;

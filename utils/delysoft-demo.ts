@@ -1,6 +1,7 @@
 export type DelysoftMovement = { id: string; revision: number; total: number; creditNote: boolean; date: string | null };
 export type DelysoftDemoOrder = {
   id: string; number: number; revision: number; total: number; address: string;
+  notes?: string | null;
   customer: string | null; phone: string | null; cancelled: boolean; returned: boolean;
   creditNote: boolean; movements: DelysoftMovement[];
 };
@@ -58,6 +59,7 @@ export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): De
     return {
       id: String(integer(order.id, "pedido.id")), number: integer(order.numero, "pedido.numero"), revision: integer(order.revision, "pedido.revision"),
       total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
+      ...(Object.hasOwn(order, "observaciones") ? { notes: typeof order.observaciones === "string" ? order.observaciones.trim().slice(0, 4000) || null : null } : {}),
       customer: text(order.cliente, 200), phone: text(order.celular, 80) ?? text(order.telefono, 80),
       cancelled: flag(order.cancelado), returned: flag(order.devuelto), creditNote: flag(order.nota_credito),
       movements: movements.map((value): DelysoftMovement => {

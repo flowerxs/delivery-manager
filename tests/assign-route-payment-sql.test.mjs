@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+test('assignment and every payment commit together, with staff-only writes and courier-only own reads',async()=>{
+ const db=await PGlite.create();
+ const staff='00000000-0000-0000-0000-000000000001',courier='00000000-0000-0000-0000-000000000002',other='00000000-0000-0000-0000-000000000003';
+ try{
+  await db.exec(`create role authenticated;create role anon;create schema auth;create schema private;
+   create function auth.uid() returns uuid language sql as $$select nullif(current_setting('app.uid',true),'')::uuid$$;
+   create function private.current_user_role() returns text language sql as $$select current_setting('app.role',true)$$;
+   create table profiles(id uuid primary key,role text);
+   create table orders(id uuid primary key default gen_random_uuid(),order_number bigint generated always as identity,customer_name text,customer_phone text,delivery_address text,zone text,status text,delivery_fee numeric,delivery_zone_id text);
+   create table delivery_routes(id uuid primary key default gen_random_uuid(),courier_id uuid,assigned_by uuid,status text);
+   create table route_orders(route_id uuid references delivery_routes,order_id uuid references orders,stop_number int);
+   create table operating_shift_closures(id uuid primary key,closed_at timestamptz);
+   create table courier_shifts(id uuid primary key default gen_random_uuid(),courier_id uuid,ended_at timestamptz,is_available boolean);
+   create table courier_shift_orders(route_id uuid,order_id uuid,shift_id uuid,courier_id uuid,order_number bigint,delivery_address text,delivery_fee numeric,zone text,assigned_at timestamptz);
+   insert into profiles values ('${courier}','courier'),('${other}','courier');
+   insert into courier_shifts(courier_id,is_available) values ('${courier}',true);
+   select set_config('app.role','operations',false);select set_config('app.uid','${staff}',false);`);
+  await db.exec(await readFile('supabase/delysoft_live_import.sql','utf8'));
+  await db.exec(await readFile('supabase/add_orders_to_assigned_route.sql','utf8'));
+  await db.exec('create trigger record_shift_order after insert on route_orders for each row execute function record_courier_shift_order()');
+  const migration=await readFile('supabase/service_payment_setup.sql','utf8');await db.exec(migration);await db.exec(migration);
+  const ids=(await db.query(`insert into orders(customer_name,delivery_address,zone,status,delivery_fee) select 'Test','Test Street 123','Zone','ready',95 from generate_series(1,6) returning id`)).rows.map(r=>r.id);
+  const assign=async(selected,methods)=>(await db.query('select assign_delivery_route_with_payment($1,$2::uuid[],$3::jsonb) as route',[courier,selected,JSON.stringify(methods)])).rows[0].route;
+  await assert.rejects(assign([ids[0]],{}),/pago válida/);
+  await assert.rejects(assign([ids[0]],{[ids[0]]:'invalid'}),/pago válida/);
+  await assert.rejects(assign([ids[0]],{[ids[0]]:'pos',[ids[1]]:'cash'}),/pago válida/);
+  assert.equal((await db.query('select count(*)::int n from delivery_routes')).rows[0].n,0);
+  const first=[ids[0],ids[1],ids[2]],methods={[ids[0]]:'pos',[ids[1]]:'cash',[ids[2]]:'paid'};
+  const route=await assign(first,methods);
+  assert.deepEqual((await db.query('select method from order_payment_methods order by method')).rows.map(r=>r.method),['cash','paid','pos']);
+  assert.equal((await db.query('select count(*)::int n from courier_shift_orders')).rows[0].n,3);
+  assert.equal(await assign([ids[3],ids[4]],{[ids[3]]:'qr',[ids[4]]:'transfer'}),route,'append keeps current route');
+  assert.equal((await db.query('select sum(delivery_fee)::int n from courier_shift_orders')).rows[0].n,475);
+  await assert.rejects(assign([ids[0]],{[ids[0]]:'pos'}),/ya no están listos/);
+  await db.exec(`create function reject_payment_test() returns trigger language plpgsql as $$begin raise exception 'payment write failed';end$$;
+   create trigger reject_payment_test before insert on order_payment_methods for each row execute function reject_payment_test();`);
+  await assert.rejects(assign([ids[5]],{[ids[5]]:'pos'}),/payment write failed/);
+  assert.equal((await db.query('select status from orders where id=$1',[ids[5]])).rows[0].status,'ready','failed payment rolls back assignment');
+  assert.equal((await db.query('select count(*)::int n from route_orders')).rows[0].n,5);
+  assert.equal((await db.query('select count(*)::int n from courier_shift_orders')).rows[0].n,5);
+  await db.exec('drop trigger reject_payment_test on order_payment_methods');
+  await db.exec(`grant usage on schema auth,private to authenticated;grant select on delivery_routes,route_orders to authenticated;set role authenticated;
+    select set_config('app.role','courier',false);select set_config('app.uid','${courier}',false);`);
+  assert.equal((await db.query('select count(*)::int n from order_payment_methods')).rows[0].n,5);
+  assert.equal((await db.query(`update order_payment_methods set method='paid' returning order_id`)).rows.length,0,'courier cannot change payments');
+  await assert.rejects(assign([ids[5]],{[ids[5]]:'cash'}),/Solo el personal/);
+  await db.exec(`select set_config('app.uid','${other}',false)`);
+  assert.equal((await db.query('select count(*)::int n from order_payment_methods')).rows[0].n,0,'another courier sees nothing');
+  await db.exec('reset role');
+  assert.equal((await db.query(`select has_function_privilege('anon','public.assign_delivery_route_with_payment(uuid,uuid[],jsonb)','execute') allowed`)).rows[0].allowed,false);
+ }finally{await db.close();}
+});

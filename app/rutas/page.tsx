@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AsignarConPago from "../components/AsignarConPago";
+import { inferredPayments, paymentPayload, type PaymentMethod } from "../../utils/order-payments";
 import VueltaCadete from "../components/VueltaCadete";
 import CerrarVuelta from "../components/CerrarVuelta";
 import DespachoMapa from "../components/DespachoMapa";
@@ -18,6 +20,7 @@ type PedidoRuta = {
   order_number: number;
   customer_name: string;
   customer_phone: string | null;
+  delivery_notes?: string | null;
   delivery_address: string;
   delivery_latitude: number | null;
   delivery_longitude: number | null;
@@ -118,6 +121,7 @@ export default function Rutas() {
   }
   const [cadetes, setCadetes] = useState<Cadete[]>([]);
   const [turnosActivos, setTurnosActivos] = useState<TurnoActivo[]>([]);
+  const [asignacionPago, setAsignacionPago] = useState<{courierId: string | null; stops: PedidoRuta[]} | null>(null);
   const [rutas, setRutas] = useState<Ruta[]>([]);
   const [ubicaciones, setUbicaciones] = useState<UbicacionCadete[]>([]);
   const [ultimaPosicion, setUltimaPosicion] = useState<UltimaPosicion>(null);
@@ -139,6 +143,7 @@ export default function Rutas() {
   const usuarioIdRef = useRef<string | null>(null);
   const solicitudOptimizacionRef = useRef(0);
   const primerCalculoRef = useRef(false);
+  const asignandoRutaRef = useRef(false);
   const calculandoPlanRef = useRef(false);
   const firmaPlanDatosRef = useRef("");
   const contextoPlanRef = useRef<{ ready: PedidoRuta[]; active: ActiveTripContext[] }>({ ready: [], active: [] });
@@ -328,14 +333,18 @@ export default function Rutas() {
     ? pedidosListos.filter((pedido) => !idsIncluidosEnPropuesta.has(pedido.id))
     : [];
 
-  const asignarRuta = async (vuelta: { courierId: string | null; stops: PedidoRuta[] }) => {
+  const asignarRuta = async (vuelta: { courierId: string | null; stops: PedidoRuta[] }, pagos: Record<string, PaymentMethod>): Promise<string | null> => {
+    if (asignandoRutaRef.current) return "Ya se está asignando una vuelta.";
+    asignandoRutaRef.current = true;
+    let assigned = false;
+    try {
     if (!vuelta.courierId) {
       setMensaje("Elegí un cadete disponible antes de asignar esta propuesta.");
-      return;
+      return "Revisá los pedidos y la disponibilidad del cadete.";
     }
     if (!vuelta.stops.length) {
       setMensaje("Esta propuesta no tiene pedidos listos para asignar.");
-      return;
+      return "Revisá los pedidos y la disponibilidad del cadete.";
     }
     const supabase = createClient();
     const { data: turnoActivo, error: errorTurno } = await supabase
@@ -346,23 +355,27 @@ export default function Rutas() {
       .maybeSingle();
     if (errorTurno) {
       setMensaje(errorTexto(errorTurno, "No se pudo revisar el turno del cadete."));
-      return;
+      return "Revisá los pedidos y la disponibilidad del cadete.";
     }
     if (!turnoActivo) {
       setMensaje("El cadete debe ingresar a su turno y marcarse disponible antes de recibir pedidos.");
-      return;
+      return "Revisá los pedidos y la disponibilidad del cadete.";
     }
     setOcupado(true);
     setMensaje("");
-    const { error } = await supabase.rpc("assign_delivery_route", {
+    const { error } = await supabase.rpc("assign_delivery_route_with_payment", {
       p_courier_id: vuelta.courierId,
       p_order_ids: vuelta.stops.map((pedido) => pedido.id),
+      p_payment_methods: paymentPayload(vuelta.stops.map(p => p.id), pagos),
     });
     setOcupado(false);
     if (error) {
-      setMensaje(errorTexto(error, "No se pudo asignar la vuelta."));
-      return;
+      const problem = error.code === "PGRST202" || error.code === "42P01" ? "Falta habilitar el registro de pagos. Avisá al administrador." : "No se pudo asignar la vuelta. Actualizá e intentá otra vez.";
+      setMensaje(problem);
+      return problem;
     }
+    assigned = true;
+    setAsignacionPago(null);
     const rutasRestantes = propuestaVuelta?.routes.filter(
       (route) => route.courierId !== vuelta.courierId && route.stops.length > 0,
     ) ?? [];
@@ -373,7 +386,20 @@ export default function Rutas() {
     );
     setMensaje(`Vuelta asignada a ${nombreCadete(vuelta.courierId)}. Las demás propuestas siguen disponibles.`);
     await cargarDatos();
+    window.dispatchEvent(new Event("operaciones:actualizar"));
+    return null;
+    } catch {
+      const problem = assigned ? "Vuelta asignada. Tocá Actualizar para ver los datos nuevos." : "No se pudo asignar. Intentá otra vez.";
+      setMensaje(problem);
+      return assigned ? null : problem;
+    } finally { asignandoRutaRef.current = false; setOcupado(false); }
   };
+
+  function prepararAsignacion(vuelta: {courierId: string | null; stops: PedidoRuta[]}) {
+    const automatic = inferredPayments(vuelta.stops);
+    if (vuelta.stops.length && vuelta.stops.every(order => automatic[order.id])) void asignarRuta(vuelta, automatic);
+    else setAsignacionPago(vuelta);
+  }
 
   const iniciarCompartirUbicacion = (ruta: Ruta) => {
     if (!gpsDisponible) {
@@ -600,7 +626,7 @@ export default function Rutas() {
                             <span className="grid h-9 w-9 place-items-center rounded-full bg-[#B794F4]/20 text-xl text-[#3A0F3D] group-open:rotate-180" aria-hidden="true">⌄</span>
                           </summary>
                           <div className="mt-4 border-t border-[#E8DCE7] pt-4">
-                            {route.existingOrderIds?.length ? <p className="text-sm text-[#765E73]">Recorrido recomendado de la vuelta que está en el local. Los pedidos asignados siguen con este cadete; podés sumar pedidos desde el mapa.</p> : route.courierId ? <button type="button" disabled={ocupado || !cadetesDisponibles.some((c) => c.id === route.courierId)} onClick={() => void asignarRuta(route)} className="min-h-12 w-full rounded-lg bg-[#FF8F7A] px-4 py-3 text-sm font-semibold text-[var(--ronda-plum)] disabled:opacity-50 sm:w-auto">
+                            {route.existingOrderIds?.length ? <p className="text-sm text-[#765E73]">Recorrido recomendado de la vuelta que está en el local. Los pedidos asignados siguen con este cadete; podés sumar pedidos desde el mapa.</p> : route.courierId ? <button type="button" disabled={ocupado || !cadetesDisponibles.some((c) => c.id === route.courierId)} onClick={() => prepararAsignacion(route)} className="min-h-12 w-full rounded-lg bg-[#FF8F7A] px-4 py-3 text-sm font-semibold text-[var(--ronda-plum)] disabled:opacity-50 sm:w-auto">
                               {ocupado ? "Asignando…" : `Asignar a ${route.courierName}`}
                             </button> : <p className="text-sm text-[#765E73]">Recorrido sugerido sin asignar. Elegí un cadete disponible en el mapa para preparar la salida.</p>}
                           <div className="mt-4 overflow-hidden rounded-xl">
@@ -708,6 +734,7 @@ export default function Rutas() {
       )}
       <p className="mt-8 text-xs text-[#8A7788]">Las rutas y ubicaciones se actualizan automáticamente.</p>
       </div>
+      {asignacionPago && <AsignarConPago orders={asignacionPago.stops} courierName={nombreCadete(asignacionPago.courierId ?? "")} onCancel={() => setAsignacionPago(null)} onConfirm={pagos => asignarRuta(asignacionPago, pagos)} />}
     </main>
   );
 }

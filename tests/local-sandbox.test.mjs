@@ -2,7 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
-import { applySandboxRequest } from "../utils/local-sandbox-store.ts";
+import { createRequire } from "node:module";
+import * as paymentModule from "../utils/order-payments.ts";
+const require = createRequire(import.meta.url);
+const sandboxModule = {};
+const sandboxCode = ts.transpileModule(await readFile(new URL("../utils/local-sandbox-store.ts", import.meta.url), "utf8"), {
+ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+}).outputText;
+new Function("require", "exports", sandboxCode)(name => name === "./order-payments" ? paymentModule : require(name), sandboxModule);
+const { applySandboxRequest } = sandboxModule;
 import { localSandboxFetch } from "../utils/local-sandbox-fetch.ts";
 
 function fixture() {
@@ -60,4 +68,13 @@ test("local endpoint is unavailable in production even if its environment flag i
   const previous=process.env.NODE_ENV,flag=process.env.NEXT_PUBLIC_LOCAL_SANDBOX;
   try {process.env.NODE_ENV="production";process.env.NEXT_PUBLIC_LOCAL_SANDBOX="1";const result=await exports.POST(new Request("http://127.0.0.1:3000/api/local-sandbox",{method:"POST"}));assert.equal(result.status,404);}
   finally {if(previous===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previous;if(flag===undefined)delete process.env.NEXT_PUBLIC_LOCAL_SANDBOX;else process.env.NEXT_PUBLIC_LOCAL_SANDBOX=flag;}
+});
+
+test("payment choice is required locally and is stored with assignment", async()=>{
+ const state=fixture();
+ assert.throws(()=>rpc(state,"assign_delivery_route_with_payment",{p_courier_id:"c",p_order_ids:["o1","o2"],p_payment_methods:{o1:"pos"}}),/cada pedido/);
+ assert.equal(state.tables.delivery_routes.length,0);
+ const routeId=await rpc(state,"assign_delivery_route_with_payment",{p_courier_id:"c",p_order_ids:["o1","o2"],p_payment_methods:{o1:"pos",o2:"paid"}}).json();
+ assert.deepEqual(state.tables.order_payment_methods.map(row=>[row.order_id,row.method,row.route_id]),[["o1","pos",routeId],["o2","paid",routeId]]);
+ assert.equal(state.tables.courier_shifts[0].delivery_fee_total,190);
 });

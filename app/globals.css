@@ -594,3 +594,34 @@ html[data-theme="dark"] .service-mode.is-active { background: #241A29; color: #F
 @media (max-width: 639px) {
   .service-mode.is-active .kitchen-panel { flex-basis: 240px; height: 240px; min-height: 240px; max-height: 240px; }
 }
+
+.assignment-payment-dialog { margin: auto; width: min(700px, calc(100% - 24px)); max-height: min(88dvh, 850px); padding: 0; border: 1px solid #B794F480; border-radius: 20px; background: #FAF7F1; color: #3A0F3D; box-shadow: 0 24px 90px #0005; }
+.assignment-payment-dialog::backdrop { background: #17121ab3; }
+.assignment-payment-dialog form { display: flex; flex-direction: column; max-height: min(88dvh, 850px); }
+.assignment-payment-dialog header, .assignment-payment-dialog footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; }
+.assignment-payment-dialog header { border-bottom: 1px solid #B794F450; }
+.assignment-payment-dialog h2 { font-size: 19px; font-weight: 750; }
+.assignment-payment-dialog header p { margin-top: 4px; font-size: 13px; }
+.assignment-payment-dialog header > button { min-width: 44px; min-height: 44px; font-size: 26px; border-radius: 10px; }
+.assignment-payment-body { min-height: 0; padding: 12px 16px; overflow-y: auto; overscroll-behavior: contain; }
+.assignment-payment-orders { display: grid; gap: 14px; border: 0; min-width: 0; }
+.assignment-payment-order { min-width: 0; padding: 10px; border: 1px solid #B794F460; border-radius: 13px; }
+.assignment-payment-order legend { padding: 0 4px; font-weight: 750; font-size: 16px; }
+.assignment-payment-order legend span { font-weight: 500; font-size: 13px; }
+.assignment-payment-order > p { margin-bottom: 8px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-payment-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.assignment-payment-options label { position: relative; min-width: 0; cursor: pointer; }
+.assignment-payment-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.assignment-payment-options span { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 6px 4px; border: 1px solid #B794F480; border-radius: 10px; font-size: 11px; font-weight: 750; overflow-wrap: anywhere; text-align: center; }
+.assignment-payment-options input:checked + span { background: #3A0F3D; color: #FAF7F1; border-color: #3A0F3D; box-shadow: inset 0 0 0 2px #B794F4; }
+.assignment-payment-options input:focus-visible + span { outline: 3px solid #FF8F7A; outline-offset: 2px; }
+.assignment-payment-dialog footer { border-top: 1px solid #B794F450; }
+.assignment-payment-dialog footer button { min-height: 48px; padding: 10px 16px; border: 1px solid #B794F480; border-radius: 11px; font-size: 14px; font-weight: 700; }
+.assignment-payment-dialog footer button:last-child { background: #FF8F7A; color: #3A0F3D; border-color: #FF8F7A; }
+.assignment-payment-dialog button:disabled, .assignment-payment-dialog fieldset:disabled { opacity: .55; cursor: not-allowed; }
+.assignment-copy-payment { min-height: 44px; margin-top: 10px; padding: 6px 10px; border: 1px solid #B794F4; border-radius: 10px; font-size: 12px; }
+.assignment-detected-payments { margin-bottom: 10px; padding: 8px; border-radius: 10px; background: #B794F426; font-size: 13px; }
+html[data-theme="dark"] .assignment-payment-dialog { background: #241A29; color: #FAF7F1; }
+@media (max-width: 479px) { .assignment-payment-options { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.route-payment { margin-top: 10px; padding: 10px 12px; border: 1px solid #B794F4; border-radius: 12px; font-size: 16px; font-weight: 700; }

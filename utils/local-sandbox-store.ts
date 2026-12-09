@@ -1,3 +1,4 @@
+import { paymentPayload } from "./order-payments";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
@@ -41,6 +42,18 @@ function recalculate(state: SandboxState, courierId: unknown) {
 }
 function rpc(state: SandboxState, name: string, args: Row, actor: string) {
   const t = state.tables;
+  if (name === "assign_delivery_route_with_payment") {
+    if (!Array.isArray(args.p_order_ids)) throw new Error("Elegí los pedidos.");
+    const payments = paymentPayload(args.p_order_ids as string[], (args.p_payment_methods ?? {}) as Record<string, unknown>);
+    const routeId = rpc(state, "assign_delivery_route", args, actor) as string;
+    const rows = t.order_payment_methods ??= [];
+    for (const id of args.p_order_ids) {
+      const previous = rows.find(p => p.order_id === id);
+      const value = { order_id: id, route_id: routeId, method: payments[String(id)], assigned_by: actor, assigned_at: new Date().toISOString() };
+      if (previous) Object.assign(previous, value); else rows.push(value);
+    }
+    return routeId;
+  }
   if (name === "assign_delivery_route") {
     const ids = args.p_order_ids;
     if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) throw new Error("Elegí pedidos de prueba.");
