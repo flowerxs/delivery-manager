@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "../../utils/supabase/client";
 import ThemeToggle from "./ThemeToggle";
 import { requestManualRefresh } from "../../utils/supabase/manual-refresh";
+import EnviosPosDelysoft from "./EnviosPosDelysoft";
 import ConexionDelysoft from "./ConexionDelysoft";
 
 export default function SessionControl() {
@@ -100,7 +101,7 @@ export default function SessionControl() {
         {resultadoActualizacion && <p role="status" className="mx-auto max-w-7xl px-4 pb-2 text-sm">{resultadoActualizacion}</p>}
       </header>
       {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_LOCAL_SANDBOX === "1" && <p role="status" className="border-b border-[#B794F4] bg-[#F3EAF3] px-4 py-3 text-center text-sm font-semibold text-[#3A0F3D]">PRUEBA LOCAL · Pedidos, vueltas y cobros de prueba.</p>}
-      {personalId === user.id && <ConexionDelysoft key={user.id} userId={user.id} />}
+      {personalId === user.id && <><ConexionDelysoft key={user.id} userId={user.id} /><EnviosPosDelysoft key={"pos-" + user.id} /></>}
 
       <nav
         aria-label="Navegación principal"

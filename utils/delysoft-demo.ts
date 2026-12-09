@@ -2,6 +2,8 @@ export type DelysoftMovement = { id: string; revision: number; total: number; cr
 export type DelysoftDemoOrder = {
   id: string; number: number; revision: number; total: number; address: string;
   notes?: string | null;
+  modality?: string | null;
+  sourceCourierId?: number | null;
   customer: string | null; phone: string | null; cancelled: boolean; returned: boolean;
   creditNote: boolean; movements: DelysoftMovement[];
 };
@@ -40,6 +42,19 @@ function flag(value: unknown) {
   if (typeof value !== "boolean") throw new Error("Delysoft devolvió un estado no válido.");
   return value;
 }
+/** Explicit pickup instructions; "llevar POS" is a delivery instruction. */
+export function isDelysoftPickup(address: string, modality?: string | null, notes?: string | null) {
+  const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+  if (/^(?:RETIRO|RETIRA|PICKUP|TAKE[\s-]*AWAY|PARA LLEVAR|LLEVAR|MYS|MESA|MOSTRADOR)$/.test(normalize(modality ?? ""))) return true;
+  const marker = normalize(address).replace(/^\s*\[ENTREGA\]\s*/, "").replace(/^[\s–—-]+|[\s–—-]+$/g, "");
+  if (/^(?:LLEVAR|MOSTRADOR|MESA(?:\s+(?:NRO\.?\s*)?\d+)?)$/.test(marker)) return true;
+  const note = normalize(notes ?? "").replace(/\bNO\s+(?:RETIRA|RETIRAR|RETIRO)\b/g, "");
+  const pickup = /\b(?:TAKE[\s-]*AWAY|MYS|PARA\s+LLEVAR|RETIRA(?:R)?(?!\s+(?:EL\s+)?POS\b)|RETIRO(?:\s+EN\s+EL\s+LOCAL)?)\b/;
+  return pickup.test(note) || /(?:^|[\n;,\[\]])\s*LLEVAR\s*(?:$|[\n;,\[\]])/.test(note)
+    || /\b(?:TAKE[\s-]*AWAY|MYS|PARA\s+LLEVAR)\b/.test(marker)
+    || /^(?:RETIRA(?:R)?(?:\s+EN\s+EL\s+LOCAL)?|RETIRO(?:\s+EN\s+EL\s+LOCAL)?)$/.test(marker);
+
+}
 export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): DelysoftDemoPage {
   const page = record(value);
   if (page.local !== "MISUSHI_MVD" || page.modo !== "demo" || page.fuente !== "delysoft_pc1") {
@@ -60,6 +75,8 @@ export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): De
       id: String(integer(order.id, "pedido.id")), number: integer(order.numero, "pedido.numero"), revision: integer(order.revision, "pedido.revision"),
       total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
       ...(Object.hasOwn(order, "observaciones") ? { notes: typeof order.observaciones === "string" ? order.observaciones.trim().slice(0, 4000) || null : null } : {}),
+      ...(Object.hasOwn(order, "modalidad_entrega") ? { modality: text(order.modalidad_entrega, 80) } : {}),
+      ...(Object.hasOwn(order, "cadete_id_delysoft") ? { sourceCourierId: typeof order.cadete_id_delysoft === "number" && Number.isSafeInteger(order.cadete_id_delysoft) && order.cadete_id_delysoft >= 0 ? order.cadete_id_delysoft : null } : {}),
       customer: text(order.cliente, 200), phone: text(order.celular, 80) ?? text(order.telefono, 80),
       cancelled: flag(order.cancelado), returned: flag(order.devuelto), creditNote: flag(order.nota_credito),
       movements: movements.map((value): DelysoftMovement => {

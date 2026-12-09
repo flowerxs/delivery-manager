@@ -363,7 +363,7 @@ export default function Rutas() {
     }
     setOcupado(true);
     setMensaje("");
-    const { error } = await supabase.rpc("assign_delivery_route_with_payment", {
+    const { error } = await supabase.rpc("assign_delivery_route_with_delysoft", {
       p_courier_id: vuelta.courierId,
       p_order_ids: vuelta.stops.map((pedido) => pedido.id),
       p_payment_methods: paymentPayload(vuelta.stops.map(p => p.id), pagos),

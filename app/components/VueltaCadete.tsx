@@ -23,6 +23,7 @@ type Props = {
   onEntregar: (pedido: Pedido) => Promise<void>;
   gps: (ruta: Ruta) => ReactNode;
 };
+function paymentText(value: string | undefined) { return value?.startsWith("pos:") ? `POS ${value.slice(4)}` : paymentLabel(value); }
 const accion = "flex min-h-14 w-full items-center justify-center gap-3 rounded-2xl px-5 py-4 text-base font-bold disabled:opacity-50";
 
 export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFinalizar, onEntregar, gps }: Props) {
@@ -34,10 +35,10 @@ export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFin
     if (!routeIds) return;
     let disposed = false;
     const refresh = async () => {
-    const { data, error } = await createClient().from("order_payment_methods").select("order_id,route_id,method").in("route_id", routeIds.split(","));
+    const { data, error } = await createClient().from("order_payment_methods").select("order_id,route_id,method,pos_number").in("route_id", routeIds.split(","));
       if (disposed) return true;
       setPaymentError(Boolean(error));
-      setPayments(Object.fromEntries((data ?? []).map(row => [row.route_id + "/" + row.order_id, row.method])));
+      setPayments(Object.fromEntries((data ?? []).map(row => [row.route_id + "/" + row.order_id, row.method === "pos" && row.pos_number ? `pos:${row.pos_number}` : row.method])));
       return !error;
     };
     void refresh();
@@ -79,7 +80,7 @@ export default function VueltaCadete({ rutas, ocupado, mensaje, onIniciar, onFin
               <p className="text-sm font-bold uppercase tracking-wider text-[#765E73]">{mostrandoEntrega ? "Confirmación de entrega" : "Próxima parada"}</p>
               <h2 className="mt-2 break-words text-2xl font-bold leading-tight">{siguiente.delivery_address}</h2>
               <p className="mt-3 text-base">Pedido #{String(siguiente.order_number).padStart(3, "0")} · {siguiente.customer_name}</p>
-              <p className="route-payment" role={paymentError ? "status" : undefined}>{paymentError ? "No se pudo consultar el pago. Confirmá con el local." : payments[ruta.id + "/" + siguiente.id] === "paid" ? "PAGO · Ya pagado" : "Pago: " + paymentLabel(payments[ruta.id + "/" + siguiente.id])}</p>
+              <p className="route-payment" role={paymentError ? "status" : undefined}>{paymentError ? "No se pudo consultar el pago. Confirmá con el local." : payments[ruta.id + "/" + siguiente.id] === "paid" ? "PAGO · Ya pagado" : "Pago: " + paymentText(payments[ruta.id + "/" + siguiente.id])}</p>
               <p className="mt-1 text-base text-[#765E73]">{siguiente.zone} · {pendientes.length} {pendientes.length === 1 ? "parada pendiente" : "paradas pendientes"}</p>
               <div className="mt-6 space-y-3">
                 {ruta.status === "assigned" ? <button type="button" disabled={ocupado} className={`${accion} bg-[#FF8F7A] text-[#3A0F3D]`} onClick={() => void onIniciar(ruta)}>Iniciar vuelta →</button> : mostrandoEntrega ? <>

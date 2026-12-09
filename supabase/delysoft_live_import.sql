@@ -56,12 +56,31 @@ drop policy if exists operations_read_delysoft_state on public.delysoft_sync_sta
 create policy operations_read_delysoft_state on public.delysoft_sync_state for select to authenticated
 using ((select private.current_user_role()) in ('admin', 'operations'));
 
+create or replace function public.delysoft_is_pickup(p_address text,p_modality text,p_notes text)
+returns boolean language sql immutable set search_path='' as $pickup$
+ with normalized as (select
+ upper(translate(coalesce(p_address,''),'áéíóúÁÉÍÓÚ','aeiouAEIOU')) address,
+ upper(translate(coalesce(p_notes,''),'áéíóúÁÉÍÓÚ','aeiouAEIOU')) notes,
+ upper(btrim(coalesce(p_modality,''))) modality),
+ markers as (select *,btrim(regexp_replace(address,'^\s*\[ENTREGA\]\s*',''),E' \t\r\n–—-') marker from normalized)
+ select modality ~ '^(RETIRO|RETIRA|PICKUP|TAKE[[:space:]-]*AWAY|PARA LLEVAR|LLEVAR|MYS|MESA|MOSTRADOR)$'
+ or marker ~ '^(LLEVAR|MOSTRADOR|MESA(\s+(NRO\.?\s*)?[0-9]+)?)$'
+ or regexp_replace(notes,'\mNO\s+(RETIRA|RETIRAR|RETIRO)\M','','g')
+ ~ '\m(TAKE[[:space:]-]*AWAY|MYS|PARA\s+LLEVAR|RETIRA(R)?(?!\s+(EL\s+)?POS\M)|RETIRO(\s+EN\s+EL\s+LOCAL)?)\M'
+ or exists(select 1 from regexp_split_to_table(translate(notes,'[]',';;'),E'[;,\n]') part where btrim(part)='LLEVAR')
+ or marker ~ '\m(TAKE[[:space:]-]*AWAY|MYS|PARA\s+LLEVAR)\M'
+ or marker ~ '^(RETIRA(R)?(\s+EN\s+EL\s+LOCAL)?|RETIRO(\s+EN\s+EL\s+LOCAL)?)$'
+ from markers;
+$pickup$;
+revoke all on function public.delysoft_is_pickup(text,text,text) from public,anon;
+grant execute on function public.delysoft_is_pickup(text,text,text) to authenticated;
+
 create or replace function public.import_delysoft_orders(
   p_orders jsonb, p_version text, p_captured_at timestamptz, p_expected_closure uuid default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $function$
 declare
   v_record jsonb; v_old public.delysoft_order_imports%rowtype; v_order public.orders%rowtype;
-  v_id bigint; v_revision integer; v_date timestamp; v_address text; v_marker text; v_pya boolean; v_non_delivery boolean; v_cancelled boolean;
+  v_id bigint; v_revision integer; v_date timestamp; v_address text; v_marker text; v_pickup boolean; v_pya boolean; v_non_delivery boolean; v_cancelled boolean;
   v_last_closure uuid; v_closed_at timestamptz; v_new_id uuid;
   v_imported integer := 0; v_updated integer := 0; v_excluded integer := 0; v_review integer := 0;
 begin
@@ -106,7 +125,8 @@ begin
     v_marker := upper(translate(v_address,'áéíóúÁÉÍÓÚ','aeiouAEIOU'));
     v_marker := regexp_replace(v_marker, '^\s*\[ENTREGA\]\s*', '');
     v_marker := btrim(v_marker, E' \t\r\n–—-');
-    v_non_delivery := v_marker in ('','SIN DIRECCION')
+    v_pickup := public.delysoft_is_pickup(v_address,v_record->>'modality',v_record->>'notes');
+    v_non_delivery := v_pickup or v_marker in ('','SIN DIRECCION')
       or v_marker ~ '^(RETIRA( EN EL LOCAL)?|RETIRO( EN EL LOCAL)?|MOSTRADOR|MESA(\s+(NRO\.?\s*)?[0-9]+)?)$';
     v_cancelled := coalesce((v_record->>'cancelled')::boolean,false)
       or coalesce((v_record->>'returned')::boolean,false) or coalesce((v_record->>'creditNote')::boolean,false);
@@ -119,6 +139,7 @@ begin
     end if;
     if v_old.source_id is not null and (v_old.revision > v_revision or (v_old.revision = v_revision
       and v_old.disposition <> 'review'
+      and not (v_pickup and v_old.order_id is not null and v_old.disposition='imported')
       and not (v_old.disposition='excluded_non_delivery' and v_old.awaiting_delivery_address
         and (v_marker not in ('','SIN DIRECCION') or v_cancelled)))) then continue; end if;
     if v_old.source_id is not null and v_old.order_id is null and v_old.disposition in ('imported','closed','review') then
@@ -137,7 +158,7 @@ begin
       if v_order.id is not null then delete from public.orders where id=v_order.id; end if;
       insert into public.delysoft_order_imports(source_id,revision,source_date,disposition,awaiting_delivery_address)
       values(v_id,v_revision,v_date,case when v_pya then 'excluded_pya' when v_non_delivery then 'excluded_non_delivery' else 'cancelled' end,
-        not v_pya and not v_cancelled and v_marker in ('','SIN DIRECCION'))
+        not v_pya and not v_cancelled and not v_pickup and v_marker in ('','SIN DIRECCION'))
       on conflict(source_id) do update set revision=excluded.revision,order_id=null,disposition=excluded.disposition,
         awaiting_delivery_address=excluded.awaiting_delivery_address,updated_at=clock_timestamp();
       v_excluded := v_excluded + 1;

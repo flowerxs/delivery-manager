@@ -19,10 +19,13 @@ test("store check-in opens or resumes a courier shift without resetting money or
       select set_config('app.uid','${staff}',false),set_config('app.role','operations',false);`);
     const sql=await readFile(new URL("../supabase/staff_courier_check_in.sql",import.meta.url),"utf8");
     await db.exec(sql);await db.exec(sql);
+    await db.exec('create table orders(id uuid primary key);create table route_orders(route_id uuid,order_id uuid);create table order_payment_methods(order_id uuid primary key,route_id uuid,method text);create table delysoft_order_imports(source_id bigint,revision int,order_id uuid);alter table delivery_routes add column id uuid primary key default gen_random_uuid();');
+    await db.exec(await readFile('supabase/courier_pos_setup.sql','utf8'));
     const start=async(code="15:00-23:00",id=courier)=>(await db.query("select check_in_courier_from_store($1::uuid,$2) id",[id,code])).rows[0].id;
     let originalId;
+    const startPos=async(pos)=>(await db.query('select check_in_courier_with_pos($1,$2,$3) id',[courier,'15:00-23:00',pos])).rows[0].id;
     await t.test("a staff member chooses the schedule and the courier becomes available immediately",async()=>{
-      originalId=await start();const row=(await db.query("select * from courier_shifts where id=$1",[originalId])).rows[0];
+      originalId=await startPos(2);const row=(await db.query("select * from courier_shifts where id=$1",[originalId])).rows[0];
       assert.equal(row.is_available,true);assert.equal(row.shift_code,"15:00-23:00");assert.equal(row.started_by,staff);assert.equal(Number(row.delivery_fee_total),0);
       assert.equal(await start(),originalId);assert.equal((await db.query("select count(*)::int n from courier_shifts")).rows[0].n,1);
     });
@@ -30,10 +33,19 @@ test("store check-in opens or resumes a courier shift without resetting money or
       await db.query("update courier_shifts set is_available=false,delivery_fee_total=190,assigned_order_count=2,delivery_zone_totals=$2::jsonb where id=$1",[originalId,JSON.stringify({zone:{name:"Zone",total:190}})]);
       await db.query("insert into courier_shift_orders values($1,10,95),($1,11,95)",[originalId]);
       const before=(await db.query("select * from courier_shifts where id=$1",[originalId])).rows[0];
-      assert.equal(await start(),originalId);
+      assert.equal(await startPos(2),originalId);
       const after=(await db.query("select * from courier_shifts where id=$1",[originalId])).rows[0];
       assert.deepEqual({...after,is_available:false},before);
       assert.equal((await db.query("select count(*)::int n from courier_shift_orders where shift_id=$1",[originalId])).rows[0].n,2);
+    });
+    await t.test("a POS cannot be shared by active couriers or changed with a trip pending",async()=>{
+      await db.query('insert into courier_shifts(courier_id,shift_code,pos_number,is_available) values($1,$2,3,true)',[staff,'15:00-23:00']);
+      await assert.rejects(startPos(3),/otro cadete/);
+      await db.query("insert into delivery_routes(courier_id,status) values($1,'assigned')",[courier]);
+      await assert.rejects(startPos(4),/Terminá la vuelta/);
+      await db.query('delete from delivery_routes where courier_id=$1',[courier]);
+      assert.equal((await db.query('select pos_number from courier_shifts where id=$1',[originalId])).rows[0].pos_number,2);
+      await db.query('delete from courier_shifts where courier_id=$1',[staff]);
     });
     await t.test("another schedule or invalid courier cannot replace an open shift",async()=>{
       for(const [code,id] of [["19:30-00:00",courier],[null,courier],["wrong",courier],["15:00-23:00",staff],["15:00-23:00",null]]) await assert.rejects(start(code,id));

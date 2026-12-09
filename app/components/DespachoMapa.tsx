@@ -107,7 +107,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
     enviando.current = true; setOcupado(true); setAviso(null);
     let confirmado = false;
     try {
-      const { error } = await createClient().rpc("assign_delivery_route_with_payment", { p_courier_id: cadete.id, p_order_ids: pedidosIds, p_payment_methods: paymentPayload(pedidosIds, pagos) });
+      const { error } = await createClient().rpc("assign_delivery_route_with_delysoft", { p_courier_id: cadete.id, p_order_ids: pedidosIds, p_payment_methods: paymentPayload(pedidosIds, pagos) });
       if (error) {
         if (error.code === "PGRST202" || error.code === "42P01") throw new Error("Falta habilitar el registro de pagos. Avisá al administrador.");
         if (cadete.vuelta && error.message.includes("ya tiene una vuelta activa")) {

@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
-import { delysoftPositiveInteger, parseDelysoftDemo } from "../utils/delysoft-demo.ts";
+import { isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo } from "../utils/delysoft-demo.ts";
 import { locateDelysoftAddress } from "../utils/delysoft-address.ts";
 import { withDelysoftNumbers } from "../utils/order-numbers.ts";
 
 const code = ts.transpileModule(await readFile(new URL("../utils/delysoft-live.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const exports = {};
-new Function("require", "exports", code)(() => ({ delysoftPositiveInteger, parseDelysoftDemo }), exports);
+new Function("require", "exports", code)(() => ({ isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo }), exports);
 const { isPedidosYa, isNonDelivery, montevideoDate, readDelysoftLive } = exports;
 const fixture = JSON.parse(await readFile(new URL("./fixtures/delysoft-demo.json", import.meta.url), "utf8"));
 function page() { const p = structuredClone(fixture); p.modo = "vivo"; p.capturado_en = "2026-12-04T15:00:00Z"; p.pedidos[0].fecha_local = "2026-12-04T11:37:00.000"; return p; }

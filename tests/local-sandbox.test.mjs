@@ -16,7 +16,7 @@ import { localSandboxFetch } from "../utils/local-sandbox-fetch.ts";
 function fixture() {
   return { tables: {
     orders: [1,2,3].map(n=>({id:`o${n}`,order_number:n,status:"ready",fulfillment_type:"delivery",deleted_at:null,delivery_latitude:-34.9,delivery_longitude:-56.16,delivery_fee:95,zone:"Zona"})),
-    profiles:[{id:"c",role:"courier"}],courier_shifts:[{id:"s",courier_id:"c",is_available:true,ended_at:null,delivery_fee_total:0}],
+    profiles:[{id:"c",role:"courier"}],courier_shifts:[{id:"s",courier_id:"c",is_available:true,pos_number:2,ended_at:null,delivery_fee_total:0}],
     delivery_routes:[],route_orders:[],courier_shift_orders:[],courier_locations:[],
   }};
 }
@@ -72,7 +72,7 @@ test("local endpoint is unavailable in production even if its environment flag i
 
 test("payment choice is required locally and is stored with assignment", async()=>{
  const state=fixture();
- assert.throws(()=>rpc(state,"assign_delivery_route_with_payment",{p_courier_id:"c",p_order_ids:["o1","o2"],p_payment_methods:{o1:"pos"}}),/cada pedido/);
+ assert.throws(()=>rpc(state,"assign_delivery_route_with_pos",{p_courier_id:"c",p_order_ids:["o1","o2"],p_payment_methods:{o1:"pos"}}),/cada pedido/);
  assert.equal(state.tables.delivery_routes.length,0);
  const routeId=await rpc(state,"assign_delivery_route_with_payment",{p_courier_id:"c",p_order_ids:["o1","o2"],p_payment_methods:{o1:"pos",o2:"paid"}}).json();
  assert.deepEqual(state.tables.order_payment_methods.map(row=>[row.order_id,row.method,row.route_id]),[["o1","pos",routeId],["o2","paid",routeId]]);

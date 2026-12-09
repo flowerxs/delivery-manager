@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missingDeliveryAddresses } from "../utils/delysoft-source-issues.ts";
+import {readFile} from "node:fs/promises";
+import ts from "typescript";
+import {isDelysoftPickup} from "../utils/delysoft-demo.ts";
+const exports={};new Function("require","exports",ts.transpileModule(await readFile("utils/delysoft-source-issues.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(()=>({isDelysoftPickup}),exports);
+const {missingDeliveryAddresses}=exports;
 const menteo={id:"test-web-order",number:50,address:"Sin dirección",customer:"Example",phone:"090000000",cancelled:false,returned:false,creditNote:false};
 test("the missing-address Menteo case is flagged for confirmation instead of silently disappearing",()=>{
   assert.deepEqual(missingDeliveryAddresses([menteo]).map(o=>o.number),[50]);

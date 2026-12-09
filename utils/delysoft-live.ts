@@ -1,4 +1,4 @@
-import { delysoftPositiveInteger, parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
+import { isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
 
 export type LiveOrder = DelysoftDemoOrder & { date: string };
 export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number };
@@ -18,10 +18,10 @@ export function isPedidosYa(address: string) {
 }
 
 /** An empty address is not a delivery. A telephone, client name or ticket number is never a type discriminator. */
-export function isNonDelivery(address: string) {
+export function isNonDelivery(address: string, modality?: string | null, notes?: string | null) {
   const marker = address.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()
     .replace(/^\s*\[ENTREGA\]\s*/, "").replace(/^[\s–—-]+|[\s–—-]+$/g, "");
-  return !marker || marker === "SIN DIRECCION"
+  return isDelysoftPickup(address, modality, notes) || !marker || marker === "SIN DIRECCION"
     || /^(?:RETIRA(?: EN EL LOCAL)?|RETIRO(?: EN EL LOCAL)?|MOSTRADOR|MESA(?:\s+(?:NRO\.?\s*)?\d+)?)$/.test(marker);
 }
 

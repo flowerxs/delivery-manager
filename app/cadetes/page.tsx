@@ -4,16 +4,18 @@ import { useCallback, useMemo, useState } from "react";
 import SectionHeader from "../components/SectionHeader";
 import CerrarVuelta from "../components/CerrarVuelta";
 import IniciarTurnoCadete from "../components/IniciarTurnoCadete";
+import VincularCadeteDelysoft from "../components/VincularCadeteDelysoft";
 import EditarPerfilCadete from "../components/EditarPerfilCadete";
 import { createClient } from "../../utils/supabase/client";
 import { useOperationalUpdates } from "../../utils/supabase/live-updates";
 
-type Cadete = { id: string; full_name: string | null };
+type Cadete = { id: string; full_name: string | null; delysoft_courier_id: number | null };
 type Turno = {
   is_available: boolean;
   id: string;
   courier_id: string;
   shift_code: string;
+  pos_number: number | null;
   started_at: string;
   delivery_fee_total: number | string;
   delivery_zone_totals: Record<string, { name: string; total: number | string }> | null;
@@ -80,10 +82,10 @@ export default function CadetesPage() {
     }
 
     const [perfiles, turnosActivos, rutas] = await Promise.all([
-      supabase.from("profiles").select("id, full_name").eq("role", "courier").order("full_name"),
+      supabase.from("profiles").select("id, full_name, delysoft_courier_id").eq("role", "courier").order("full_name"),
       supabase
         .from("courier_shifts")
-        .select("id, courier_id, shift_code, is_available, started_at, delivery_fee_total, delivery_zone_totals, assigned_order_count, orders_without_fee_count")
+        .select("id, courier_id, shift_code, pos_number, is_available, started_at, delivery_fee_total, delivery_zone_totals, assigned_order_count, orders_without_fee_count")
         .is("ended_at", null),
       supabase
         .from("delivery_routes")
@@ -209,6 +211,7 @@ export default function CadetesPage() {
                   </div>
 
                   <EditarPerfilCadete cadeteId={cadete.id} nombre={cadete.full_name} nombreVisible={nombre} onGuardado={cargarDatos} />
+                  <VincularCadeteDelysoft key={cadete.id + ":" + cadete.delysoft_courier_id} cadeteId={cadete.id} nombre={nombre || "Cadete"} delysoftId={cadete.delysoft_courier_id ?? null} onCambio={cargarDatos} />
                   {rutasCadete.map((ruta) => <div key={ruta.id} className="mt-4 rounded-2xl border border-[#B794F4]/50 bg-white p-3 sm:p-4"><p className="text-sm font-semibold">Vuelta actual · {ruta.route_orders.length} pedidos</p><CerrarVuelta rutaId={ruta.id} cadete={nombre || "Cadete"} pendientes={ruta.route_orders.filter((pedido) => pedido.orders?.status !== "delivered").length} pedidosIds={ruta.route_orders.map((pedido) => pedido.order_id)} onCambio={cargarDatos} /></div>)}
                   {turno ? (
                     <>
@@ -243,7 +246,7 @@ export default function CadetesPage() {
                         </p>
                       )}
                       {rutasCadete.length > 0 && <p className="mt-3 text-xs text-[#765E73]">Terminá las vueltas activas antes de cerrar este turno.</p>}
-                      {!turno.is_available && <IniciarTurnoCadete cadeteId={cadete.id} nombre={nombre || "Cadete"} horarioAbierto={turno.shift_code} onCambio={cargarDatos} />}
+                      {turno.is_available ? <details className="mt-3 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-semibold">{turno.pos_number ? "POS " + turno.pos_number : "Sin POS"} · Cambiar</summary><IniciarTurnoCadete key={turno.id + ":" + turno.pos_number} cadeteId={cadete.id} nombre={nombre || "Cadete"} horarioAbierto={turno.shift_code} posActual={turno.pos_number} soloPos onCambio={cargarDatos} /></details> : <IniciarTurnoCadete key={turno.id + ":" + turno.pos_number} cadeteId={cadete.id} nombre={nombre || "Cadete"} horarioAbierto={turno.shift_code} posActual={turno.pos_number} onCambio={cargarDatos} />}
                       <button
                         type="button"
                         disabled={ocupado === cadete.id || rutasCadete.length > 0}

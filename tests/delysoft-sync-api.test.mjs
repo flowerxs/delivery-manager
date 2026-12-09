@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 import { createHash } from "node:crypto";
-import { missingDeliveryAddresses } from "../utils/delysoft-source-issues.ts";
+import {isDelysoftPickup} from "../utils/delysoft-demo.ts";
+const issueModule={};new Function("require","exports",ts.transpileModule(await readFile("utils/delysoft-source-issues.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(()=>({isDelysoftPickup}),issueModule);
+const {missingDeliveryAddresses}=issueModule;
 
 const code = ts.transpileModule(await readFile(new URL("../app/api/delysoft/sync/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false, observations = false } = {}) {

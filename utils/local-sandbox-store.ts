@@ -42,14 +42,16 @@ function recalculate(state: SandboxState, courierId: unknown) {
 }
 function rpc(state: SandboxState, name: string, args: Row, actor: string) {
   const t = state.tables;
-  if (name === "assign_delivery_route_with_payment") {
+  if (name === "assign_delivery_route_with_payment" || name === "assign_delivery_route_with_pos" || name === "assign_delivery_route_with_delysoft") {
     if (!Array.isArray(args.p_order_ids)) throw new Error("Elegí los pedidos.");
     const payments = paymentPayload(args.p_order_ids as string[], (args.p_payment_methods ?? {}) as Record<string, unknown>);
+    const pos = t.courier_shifts.find(s => s.courier_id === args.p_courier_id && s.ended_at == null)?.pos_number;
+    if (name !== "assign_delivery_route_with_payment" && Object.values(payments).includes("pos") && !pos) throw new Error("Elegí el POS del cadete desde Cadetes.");
     const routeId = rpc(state, "assign_delivery_route", args, actor) as string;
     const rows = t.order_payment_methods ??= [];
     for (const id of args.p_order_ids) {
       const previous = rows.find(p => p.order_id === id);
-      const value = { order_id: id, route_id: routeId, method: payments[String(id)], assigned_by: actor, assigned_at: new Date().toISOString() };
+      const value = { order_id: id, route_id: routeId, method: payments[String(id)], pos_number: payments[String(id)] === "pos" ? pos : null, assigned_by: actor, assigned_at: new Date().toISOString() };
       if (previous) Object.assign(previous, value); else rows.push(value);
     }
     return routeId;
@@ -91,6 +93,23 @@ function rpc(state: SandboxState, name: string, args: Row, actor: string) {
     route.status = args.p_action === "cancel" ? "cancelled" : "completed";
     recalculate(state, route.courier_id);
     return null;
+  }
+  if (name === "link_courier_delysoft") {
+    const profile=t.profiles.find(p=>p.id===args.p_courier_id&&p.role==="courier");
+    if(!profile) throw new Error("El cadete no existe.");
+    if((profile.delysoft_courier_id??null)!==args.p_expected_id) throw new Error("La vinculación cambió. Actualizá.");
+    if(args.p_delysoft_courier_id!=null&&(!Number.isInteger(args.p_delysoft_courier_id)||Number(args.p_delysoft_courier_id)<1||Number(args.p_delysoft_courier_id)>32767)) throw new Error("Elegí un cadete válido.");
+    if(args.p_delysoft_courier_id!=null&&t.profiles.some(p=>p.id!==profile.id&&p.delysoft_courier_id===args.p_delysoft_courier_id))throw new Error("Ese nombre ya está vinculado a otro cadete.");
+    profile.delysoft_courier_id=args.p_delysoft_courier_id;return null;
+  }
+  if (name === "check_in_courier_with_pos") {
+    let shift = t.courier_shifts.find(s => s.courier_id === args.p_courier_id && s.ended_at == null);
+    if (args.p_pos_number != null && (!Number.isInteger(args.p_pos_number) || Number(args.p_pos_number) < 1 || Number(args.p_pos_number) > 99)) throw new Error("POS inválido.");
+    if (args.p_pos_number != null && t.courier_shifts.some(s => s.courier_id !== args.p_courier_id && s.ended_at == null && s.is_available && s.pos_number === args.p_pos_number)) throw new Error("Ese POS ya lo tiene otro cadete.");
+    if (shift && shift.shift_code !== args.p_shift_code) throw new Error("El cadete ya tiene otro turno.");
+    if (shift?.pos_number !== args.p_pos_number && t.delivery_routes.some(r => r.courier_id === args.p_courier_id && ["assigned","on_route"].includes(String(r.status)))) throw new Error("Terminá la vuelta antes de cambiar el POS.");
+    if (!shift) { shift = { id: randomUUID(), courier_id: args.p_courier_id, shift_code: args.p_shift_code, ended_at: null, started_at: new Date().toISOString() }; t.courier_shifts.push(shift); }
+    shift.pos_number = args.p_pos_number; shift.is_available = true; recalculate(state,args.p_courier_id); return shift.id;
   }
   if (name === "check_in_courier_from_store" || name === "end_courier_shift") {
     const shift = t.courier_shifts.find(s => name === "end_courier_shift" ? s.id === args.p_shift_id : s.courier_id === args.p_courier_id && s.ended_at == null);
