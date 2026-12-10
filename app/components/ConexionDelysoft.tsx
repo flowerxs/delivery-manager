@@ -22,9 +22,9 @@ export default function ConexionDelysoft({ userId }: { userId: string }) {
       fetch,
       visible: () => document.visibilityState === "visible",
       status: setStatus,
-      changed: () => { announce(); channel?.postMessage("changed"); },
+      changed: () => { announce(); channel?.postMessage("changed"); window.dispatchEvent(new Event("delysoft:recibido")); },
     });
-    if (channel) channel.onmessage = event => { if (event.data === "changed") announce(); };
+    if (channel) channel.onmessage = event => { if (event.data === "changed") { announce(); window.dispatchEvent(new Event("delysoft:recibido")); } };
     reintentar.current = receiver.refresh;
     const unregister = registerManualRefresh(async () => (await receiver.refresh()) ? true : REPORTED_REFRESH_FAILURE, true);
     document.addEventListener("visibilitychange", receiver.resume);

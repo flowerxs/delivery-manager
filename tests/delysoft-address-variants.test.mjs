@@ -186,3 +186,14 @@ test("first door wins over a loose extra number and a unique small street typo c
     assert.equal(await locateDelysoftAddress(ticket, service(["Lepanto 1382 1383 / 106"]).call), null);
   }
 });
+
+test("21 de Septiembre and 21 de Setiembre identify the same street and preserve door, BIS and apartment",async()=>{
+ for(const spelling of ['21 de Septiembre','21 Septiembre','21 de Setiembre','21 Setiembre']){
+  const ticket=spelling+' 3015, apto. 805, entre Roque Graseras y Benito Blanco';
+  const match=service(['21 de Setiembre 3015'],{...point,label:'21 de Setiembre 3015'});
+  assert.ok(await locateDelysoftAddress(ticket,match.call));assert.equal(match.calls[0].args.direccion,'21 de Setiembre 3015, Montevideo');
+  assert.equal(await locateDelysoftAddress(ticket,service(['21 de Setiembre 3016']).call),null);
+  assert.equal(await locateDelysoftAddress(spelling+' 3015 bis /805',service(['21 de Setiembre 3015']).call),null);
+ }
+ assert.equal(delysoftAddressParts('Otra Septiembre 3015').query,'Otra Septiembre 3015, Montevideo');
+});

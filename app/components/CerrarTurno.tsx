@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 
-type Resumen = { pedidos: number; cocina: number; pendientes: number; vueltas: number };
+type Resumen = { pedidos: number; cocina: number; pendientes: number; vueltas: number; direcciones: number };
 type Cierre = { id: string; closed_at: string; order_count: number; kitchen_count: number; undelivered_count: number; is_day_close: boolean };
 
 export default function CerrarTurno() {
@@ -46,11 +46,12 @@ export default function CerrarTurno() {
         db.from("orders").select("id", { count: "exact", head: true }).is("deleted_at", null).neq("status", "delivered"),
         db.from("delivery_routes").select("id", { count: "exact", head: true }).in("status", ["assigned", "on_route"]),
         db.from("operating_shift_closures").select("id").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1),
+        db.from("orders").select("id", { count: "exact", head: true }).is("deleted_at", null).eq("fulfillment_type", "delivery").in("status", ["pending", "preparing", "ready"]).or("delivery_latitude.is.null,delivery_longitude.is.null,delivery_fee.is.null,delivery_zone_id.is.null"),
       ]);
       if (resultados[4].error) throw new Error("Falta habilitar el cierre de turno en Supabase. Aplicá el archivo close_operating_shift.sql del proyecto.");
       if (resultados.some((r) => r.error)) throw new Error("No se pudieron consultar los pedidos y vueltas. Intentá de nuevo.");
       ultimoCierre.current = resultados[4].data?.[0]?.id ?? null;
-      setResumen({ pedidos: resultados[0].count ?? 0, cocina: resultados[1].count ?? 0, pendientes: resultados[2].count ?? 0, vueltas: resultados[3].count ?? 0 });
+      setResumen({ pedidos: resultados[0].count ?? 0, cocina: resultados[1].count ?? 0, pendientes: resultados[2].count ?? 0, vueltas: resultados[3].count ?? 0, direcciones: resultados[5].count ?? 0 });
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo preparar el cierre."); }
     finally { setOcupado(false); }
   }
@@ -98,6 +99,7 @@ export default function CerrarTurno() {
       {ocupado && <p role="status" className="mt-4">Procesando…</p>}
       {resumen && <div className="mt-4 space-y-3">
         <p>Se archivarán {resumen.pedidos} pedidos y sus vueltas. Los cadetes quedarán no disponibles hasta volver a ingresar.</p>
+        {resumen.direcciones > 0 && <p role="alert" className="rounded-xl border border-[#FF8F7A] p-3 font-semibold">Quedan {resumen.direcciones} pedidos sin ubicación o tarifa. Al cerrar se archivarán sin completar la búsqueda. Podés volver sin cerrar y dejar que la app termine de ubicarlos.</p>}
         <p className="rounded-xl bg-[#B794F4]/20 p-4 font-semibold">{cierreJornada ? "Este es el cierre final del día: se finalizan todos los turnos de cadetes. Al ingresar para el día siguiente empezarán con cero pedidos y cero acumulado. El historial anterior queda archivado." : "Los turnos de trabajo y acumulados de los cadetes continúan. Por ejemplo, el de 15:00 a 23:00 conserva lo anterior al cierre de las 16:00."}</p>
         {pendientes && <div role="alert" className="rounded-xl border-2 border-[#FF8F7A] p-4"><strong>Hay actividad pendiente</strong><p className="mt-2">{resumen.cocina} pedidos en cocina · {resumen.pendientes} sin entregar en total · {resumen.vueltas} vueltas activas.</p><p className="mt-2">Al cerrar, estos pedidos se archivan y dejan de estar disponibles para repartir. El mapa queda vacío y se retiran las ubicaciones compartidas.</p>
           <label className="mt-3 flex min-h-14 items-center gap-3 font-semibold"><input type="checkbox" checked={aceptaPendientes} onChange={(e) => setAceptaPendientes(e.target.checked)} disabled={ocupado} className="h-6 w-6 shrink-0 accent-[#3A0F3D]" />Cerrar de todas formas y archivar los pendientes</label>
