@@ -94,6 +94,19 @@ function rpc(state: SandboxState, name: string, args: Row, actor: string) {
     recalculate(state, route.courier_id);
     return null;
   }
+  if (name === "locate_delysoft_order" || name === "locate_delysoft_order_with_memory") {
+    const order=t.orders.find(o=>o.id===args.p_order_id);
+    if(!order||order.delivery_address!==args.p_expected_address||!["pending","preparing","ready"].includes(String(order.status))||t.route_orders.some(r=>r.order_id===order.id))throw new Error("El pedido cambió o ya tiene una vuelta.");
+    if(typeof args.p_latitude!=="number"||args.p_latitude< -35.1||args.p_latitude> -34.5||!Number.isFinite(args.p_latitude)||typeof args.p_longitude!=="number"||args.p_longitude< -56.6||args.p_longitude> -55.7||!Number.isFinite(args.p_longitude)||typeof args.p_fee!=="number"||!Number.isFinite(args.p_fee)||args.p_fee<0||args.p_fee>10000||typeof args.p_zone_id!=="string"||!args.p_zone_id||typeof args.p_zone_name!=="string"||!args.p_zone_name)throw new Error("La ubicación o tarifa no es válida.");
+    if(args.p_memory_key!=null&&(!/^[a-f0-9]{64}$/.test(String(args.p_memory_key))||!/^[a-f0-9]{64}$/.test(String(args.p_canonical_key))||typeof args.p_door!=="string"||!(/^[1-9][0-9]{0,4}( bis)?$/).test(args.p_door)||typeof args.p_canonical_query!=="string"||!args.p_canonical_query.endsWith(" "+args.p_door+", Montevideo")))throw new Error("La corrección no es válida.");
+    Object.assign(order,{delivery_latitude:args.p_latitude,delivery_longitude:args.p_longitude,delivery_zone_id:args.p_zone_id,zone:args.p_zone_name,delivery_fee:args.p_fee});
+    if(name==="locate_delysoft_order_with_memory"&&args.p_memory_key!=null){
+      const memories=t.verified_delivery_addresses??=[];const previous=memories.find(m=>m.memory_key===args.p_memory_key);
+      if(previous)Object.assign(previous,{conflicted:previous.conflicted||previous.canonical_key!==args.p_canonical_key,verified_by:actor,verified_at:new Date().toISOString()});
+      else memories.push({memory_key:args.p_memory_key,canonical_key:args.p_canonical_key,canonical_query:args.p_canonical_query,door:args.p_door,conflicted:false,verified_by:actor,verified_at:new Date().toISOString()});
+    }
+    return null;
+  }
   if (name === "link_courier_delysoft") {
     const profile=t.profiles.find(p=>p.id===args.p_courier_id&&p.role==="courier");
     if(!profile) throw new Error("El cadete no existe.");

@@ -1,3 +1,4 @@
+import {resolveRememberedDelysoftAddress,saveVerifiedDelysoftAddress} from "../../../utils/delysoft-address-memory";
 import { callMisushiTool } from "../../../utils/misushi-mcp";
 import { createClient } from "../../../utils/supabase/server";
 import { SUPABASE_JWKS } from "../../../utils/supabase/jwks";
@@ -29,9 +30,9 @@ function textoValido(value: unknown, maxLength: number) {
 }
 
 export async function POST(request: Request) {
-  const supabase = await createClient();
   const authorization = request.headers.get("authorization");
   const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const supabase = await createClient(accessToken);
   const { data: auth, error: authError } = await supabase.auth.getClaims(accessToken, {
     jwks: SUPABASE_JWKS,
   });
@@ -54,16 +55,29 @@ export async function POST(request: Request) {
   }
 
   try {
+    let orderContext: {id:string;delivery_address:string}|null=null;
+    if(body.orderId!==undefined){
+      if(typeof body.orderId!=="string"||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).test(body.orderId)||!textoValido(body.expectedAddress,500))return Response.json({error:"El pedido no es válido."},{status:400});
+      const {data:profile,error:profileError}=await supabase.from("profiles").select("role").eq("id",userId).maybeSingle();
+      if(profileError||!["admin","operations"].includes(profile?.role??""))return Response.json({error:"Solo el personal puede verificar pedidos."},{status:403});
+      const {data:order,error:orderError}=await supabase.from("orders").select("id,delivery_address,status,fulfillment_type,deleted_at").eq("id",body.orderId).maybeSingle();
+      if(orderError)return Response.json({error:"No se pudo consultar el pedido."},{status:503});
+      if(!order)return Response.json({error:"El pedido ya no está disponible."},{status:404});
+      if(order.delivery_address!==body.expectedAddress||order.deleted_at||order.fulfillment_type!=="delivery"||!["pending","preparing","ready"].includes(order.status))return Response.json({error:"El pedido cambió o ya tiene una vuelta. Actualizá antes de verificar."},{status:409});
+      orderContext=order;
+    }
     if (body.action === "resolve") {
       const query = typeof body.query === "string" ? body.query.trim() : "";
       if (query.length < 3 || query.length > 180) return Response.json({ error: "Escribí calle y número de puerta." }, { status: 400 });
       const budget = AbortSignal.timeout(45000);
       const search: { current: SearchResult | null } = { current: null };
-      const point = await locateDelysoftAddress(query, async (name, args) => {
+      const call = async (name:string,args:Record<string,unknown>) => {
         const result = await callMisushiTool(name, args, budget);
         if (name === "buscar_direccion_envios") search.current = result as SearchResult;
         return result;
-      });
+      };
+      const remembered=orderContext?await resolveRememberedDelysoftAddress(supabase,query,call):null;
+      const point=remembered?remembered.point:await locateDelysoftAddress(query,call);
       if (point) return Response.json({ resolved: true, address: query, ...point, quoteable: true }, { headers: { "Cache-Control": "no-store" } });
       const result = search.current ?? await callMisushiTool<SearchResult>("buscar_direccion_envios", { local: LOCAL, direccion: delysoftAddressParts(query)?.query ?? query }, budget);
       return Response.json({ resolved: false, sessionId: result.sesion_id, searchId: result.busqueda_id, suggestions: result.sugerencias ?? [] }, { headers: { "Cache-Control": "no-store" } });
@@ -98,6 +112,7 @@ export async function POST(request: Request) {
       if (body.expectedQuery !== undefined && !textoValido(body.expectedQuery, 180)) {
         return Response.json({ error: "Escribí calle y número de puerta." }, { status: 400 });
       }
+      if(orderContext&&typeof body.expectedQuery!=="string")return Response.json({error:"Indicá la calle y el número verificados."},{status:400});
       const result = await callMisushiTool<QuoteResult>("cotizar_direccion_envios", {
         local: LOCAL,
         sesion_id: body.sessionId as string,
@@ -117,8 +132,16 @@ export async function POST(request: Request) {
           { status: 422 },
         );
       }
+      if(orderContext){
+        if(address.approximate!==false||address.quoteable!==true||!address.zone
+          ||!Number.isFinite(address.latitude)||!Number.isFinite(address.longitude)
+          ||address.latitude< -35.1||address.latitude> -34.5||address.longitude< -56.6||address.longitude> -55.7
+          ||!Number.isFinite(address.zone.fee)||address.zone.fee<0||address.zone.fee>10000)return Response.json({error:"Elegí una dirección precisa dentro de la cobertura de Misushi."},{status:422});
+        await saveVerifiedDelysoftAddress(supabase,orderContext.id,orderContext.delivery_address,{latitude:address.latitude,longitude:address.longitude,zone:address.zone},address.label);
+      }
       return Response.json(
         {
+          saved:Boolean(orderContext),
           address: address.label,
           latitude: address.latitude,
           longitude: address.longitude,

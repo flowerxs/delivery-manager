@@ -2,19 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
+import {createHash} from "node:crypto";
 import { delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../utils/delysoft-address.ts";
 
+const memory={};new Function("require","exports",ts.transpileModule(await readFile('utils/delysoft-address-memory.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(name=>name==='node:crypto'?{createHash}:{delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor},memory);
+const orderId='00000000-0000-0000-0000-000000000002';
 const code=ts.transpileModule(await readFile(new URL('../app/api/misushi-address/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-function api({authorized=true,covered=true,quoteUnavailable=false}={}){
-  const calls=[];const exports={};
+function api({authorized=true,covered=true,quoteUnavailable=false,role="operations",orderStatus="ready",orderAddress="Gabriel Pereira 3121 /805",saveFailure=false}={}){
+  const calls=[],writes=[];const exports={};
+  const db={auth:{getClaims:async()=>({data:authorized?{claims:{sub:"staff"}}:null})},from(table){return {select(){const q={eq(){return q},maybeSingle:async()=>({data:table==="profiles"?{role}:table==="orders"?{id:orderId,delivery_address:orderAddress,status:orderStatus,fulfillment_type:"delivery",deleted_at:null}:null,error:null})};return q;}}},rpc:async(name,args)=>{writes.push({name,args});return {error:saveFailure?{code:"changed"}:null};}};
   new Function("require","exports",code)((path)=>{
-    if(path.endsWith("supabase/server"))return {createClient:async()=>({auth:{getClaims:async()=>({data:authorized?{claims:{sub:"staff"}}:null})}})};
+    if(path.endsWith("supabase/server"))return {createClient:async()=>db};
     if(path.endsWith("supabase/jwks"))return {SUPABASE_JWKS:{}};
+    if(path.endsWith("delysoft-address-memory"))return memory;
     if(path.endsWith("delysoft-address"))return {delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor};
     if(path.endsWith("misushi-mcp"))return {callMisushiTool:async(name,args)=>{calls.push({name,args});if (quoteUnavailable && name==="cotizar_direccion_envios") throw new Error("Proveedor no disponible");return name==="buscar_direccion_envios"?{sesion_id:"s",busqueda_id:"b",sugerencias:[{placeId:"p",label:"Gabriel Pereira 3121"}]}:{direccion:{label:"Gabriel Pereira 3121",latitude:-34.91,longitude:-56.16,approximate:false,quoteable:covered,zone:covered?{id:"z",name:"Zona",fee:95}:null}};}};
     throw Error(path);
   },exports);
-  return {calls,post:(body)=>exports.POST(new Request('https://app.invalid/api/misushi-address',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}))};
+  return {calls,writes,post:(body)=>exports.POST(new Request('https://app.invalid/api/misushi-address',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}))};
 }
 test("automatic API resolution preserves apartment text and returns official coverage",async()=>{
   const a=api();const r=await a.post({action:"resolve",query:"Gabriel Pereira 3121 apt102"});
@@ -46,4 +51,20 @@ test("an unavailable quote explains that coverage and fee could not be confirmed
   const response = await a.post({ action: "quote", sessionId: "s", searchId: "b", placeId: "p" });
   assert.equal(response.status, 502);
   assert.match((await response.json()).error, /cobertura y la tarifa/);
+});
+
+test("manual selection saves once and learns a verified same-door correction, retaining original apartment text",async()=>{
+ const original="Gabriel Pereyra 3121 apt. 805";const a=api({orderAddress:original});
+ const response=await a.post({action:"quote",orderId,expectedAddress:original,expectedQuery:"Gabriel Pereira 3121",sessionId:"s",searchId:"b",placeId:"p"});
+ assert.equal(response.status,200);assert.equal((await response.json()).saved,true);assert.equal(a.writes.length,1);assert.equal(a.writes[0].name,"locate_delysoft_order_with_memory");assert.equal(a.writes[0].args.p_expected_address,original);assert.ok(a.writes[0].args.p_memory_key);assert.equal(a.writes[0].args.p_canonical_query,"Gabriel Pereira 3121, Montevideo");
+});
+test("a manual door correction is not learned as an equivalent address and resolve remains read-only",async()=>{
+ const a=api({orderAddress:"Gabriel Pereira 3122 /805"});const response=await a.post({action:"quote",orderId,expectedAddress:"Gabriel Pereira 3122 /805",expectedQuery:"Gabriel Pereira 3121",sessionId:"s",searchId:"b",placeId:"p"});assert.equal(response.status,200);assert.equal(a.writes[0].args.p_memory_key,null);
+ const lookup=api();const resolved=await lookup.post({action:"resolve",orderId,expectedAddress:"Gabriel Pereira 3121 /805",query:"Gabriel Pereira 3121 /805"});assert.equal(resolved.status,200);assert.equal(lookup.writes.length,0);
+});
+test("couriers, a changed ticket or an already assigned order cannot persist corrections",async()=>{
+ const body={action:"quote",orderId,expectedAddress:"Gabriel Pereira 3121 /805",expectedQuery:"Gabriel Pereira 3121",sessionId:"s",searchId:"b",placeId:"p"};
+ for(const options of [{role:"courier"},{orderStatus:"assigned"},{orderAddress:"Changed 123"}]){const a=api(options);const result=await a.post(body);assert.ok([403,409].includes(result.status));assert.equal(a.calls.length,0);assert.equal(a.writes.length,0);}
+ const uncovered=api({covered:false});const outside=await uncovered.post(body);assert.equal(outside.status,422);assert.equal(uncovered.writes.length,0);
+ const failure=api({saveFailure:true});const result=await failure.post(body);assert.equal(result.status,502);assert.notEqual((await result.json()).saved,true);
 });

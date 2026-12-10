@@ -1,6 +1,7 @@
 import {createClient} from "../../../../utils/supabase/server";
 import {SUPABASE_JWKS} from "../../../../utils/supabase/jwks";
 import {callMisushiTool} from "../../../../utils/misushi-mcp";
+import {resolveRememberedDelysoftAddress} from "../../../../utils/delysoft-address-memory";
 import {processDelysoftLocations} from "../../../../utils/delysoft-location-queue";
 export const maxDuration=60;
 export async function POST(request:Request){
@@ -13,6 +14,6 @@ export async function POST(request:Request){
  if(process.env.NODE_ENV==="development"&&process.env.NEXT_PUBLIC_LOCAL_SANDBOX==="1")return Response.json({located:0,pending:0,hasMore:false,unresolvedNumbers:[],failed:0,sandbox:true},{headers});
  try{
   const budget=AbortSignal.timeout(45000);
-  return Response.json(await processDelysoftLocations(db,(name,args)=>callMisushiTool(name,args,budget)),{headers});
+  return Response.json(await processDelysoftLocations(db,(name,args)=>callMisushiTool(name,args,budget),async(address,call)=>(await resolveRememberedDelysoftAddress(db,address,call)).point),{headers});
  }catch{console.warn("[delysoft-location] queue unavailable");return Response.json({error:"No se pudieron completar las ubicaciones. Los pedidos se conservan y se volverá a intentar."},{status:503,headers});}
 }

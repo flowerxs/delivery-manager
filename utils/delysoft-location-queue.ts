@@ -4,7 +4,7 @@ type Call=(name:string,args:Record<string,unknown>)=>Promise<unknown>;
 type Pending={source_id:number;orders:{id:string;delysoft_order_number:number;delivery_address:string;status:string}|null};
 export type LocationBatch={located:number;pending:number;hasMore:boolean;unresolvedNumbers:number[];failed:number};
 /** A separate bounded batch: an import/source timeout must never prevent address retries. */
-export async function processDelysoftLocations(db:SupabaseClient,call:Call):Promise<LocationBatch>{
+export async function processDelysoftLocations(db:SupabaseClient,call:Call,resolve:typeof locateDelysoftAddress=locateDelysoftAddress):Promise<LocationBatch>{
  const cutoff=new Date(Date.now()-120000).toISOString();
  const due="location_attempted_at.is.null,location_attempted_at.lt."+cutoff;
  const query=()=>db.from("delysoft_order_imports")
@@ -23,7 +23,7 @@ export async function processDelysoftLocations(db:SupabaseClient,call:Call):Prom
    const order=entry.orders;let phase="lookup";
    if(!order){failed++;return;}
    try{
-    const point=await locateDelysoftAddress(order.delivery_address,call);
+    const point=await resolve(order.delivery_address,call);
     if(!point){console.info("[delysoft-location] no precise covered match",{sourceId:entry.source_id,orderNumber:order.delysoft_order_number});return;}
     phase="save";
     const {error}=await db.rpc("locate_delysoft_order",{p_order_id:order.id,p_expected_address:order.delivery_address,p_latitude:point.latitude,p_longitude:point.longitude,p_zone_id:point.zone.id,p_zone_name:point.zone.name,p_fee:point.zone.fee});

@@ -78,3 +78,10 @@ test("payment choice is required locally and is stored with assignment", async()
  assert.deepEqual(state.tables.order_payment_methods.map(row=>[row.order_id,row.method,row.route_id]),[["o1","pos",routeId],["o2","paid",routeId]]);
  assert.equal(state.tables.courier_shifts[0].delivery_fee_total,190);
 });
+
+test("local verified-address memory changes only the fixture and preserves original apartment and earnings",async()=>{
+ const state=fixture();state.tables.orders[0].delivery_address='Calle Errada 123 /805';
+ const args={p_order_id:'o1',p_expected_address:'Calle Errada 123 /805',p_latitude:-34.91,p_longitude:-56.16,p_zone_id:'z',p_zone_name:'Zone',p_fee:95,p_memory_key:'a'.repeat(64),p_canonical_key:'b'.repeat(64),p_canonical_query:'Calle Correcta 123, Montevideo',p_door:'123'};
+ await rpc(state,'locate_delysoft_order_with_memory',args).json();assert.equal(state.tables.orders[0].delivery_address,args.p_expected_address);assert.equal(state.tables.verified_delivery_addresses.length,1);assert.equal(state.tables.courier_shift_orders.length,0);
+ assert.throws(()=>rpc(state,'locate_delysoft_order_with_memory',{...args,p_expected_address:'Changed'}),/cambió/);
+});

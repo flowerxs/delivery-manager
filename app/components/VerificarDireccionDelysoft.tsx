@@ -28,6 +28,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
           const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({
             action: revisandoTicket ? "resolve" : "search",
             query: revisandoTicket && address.trim().length <= 180 ? address.trim() : query.trim(),
+            ...(revisandoTicket ? {orderId:id,expectedAddress:address} : {}),
           }), signal: controller.signal });
           const result = await response.json();
           if (controller.signal.aborted) return;
@@ -54,14 +55,14 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       const db = createClient();
       const { data: { session } } = await db.auth.getSession();
       if (!session) throw new Error("Volvé a iniciar sesión.");
-      const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "quote", sessionId: search.sessionId, searchId: search.searchId, placeId: item.placeId, expectedQuery: query.trim() }), signal: AbortSignal.timeout(30000) });
+      const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: "quote", sessionId: search.sessionId, searchId: search.searchId, placeId: item.placeId, expectedQuery: query.trim(), orderId:id, expectedAddress:address }), signal: AbortSignal.timeout(30000) });
       const result = await response.json();
       if (!response.ok) {
         setCanRetry(response.status >= 500);
         throw new Error(result.error || "No se pudo verificar la dirección.");
       }
       if (!result.quoteable || !result.zone) throw new Error("Elegí una dirección dentro de la cobertura de Misushi.");
-      const { data: saved, error: saveError } = await db.rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
+      const { data: saved, error: saveError } = result.saved ? {data:true,error:null} : await db.rpc("locate_delysoft_order", { p_order_id: id, p_expected_address: address, p_latitude: result.latitude, p_longitude: result.longitude, p_zone_id: result.zone.id, p_zone_name: result.zone.name, p_fee: result.zone.fee });
       if (saveError || saved === false) throw new Error("El pedido cambió o ya tiene una vuelta. Actualizá y volvé a verificar.");
       setOpen(false);
       window.dispatchEvent(new Event("operaciones:actualizar"));
@@ -74,7 +75,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
       <p className="my-3 break-words text-sm">Ticket: {address}</p>
       <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
-      <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan.</p>
+      <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan. Las correcciones verificadas de calle y puerta se recordarán para próximos pedidos.</p>
       {busy && <p role="status" className="mt-3">Verificando ubicación y tarifa…</p>}
       {error && <div className="mt-3">
         <p role="alert">{error}</p>
