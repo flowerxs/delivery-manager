@@ -1,0 +1,18 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import {PGlite} from '@electric-sql/pglite';
+const sql=await readFile('supabase/order_ready_assignment_times.sql','utf8');
+test('server records ready and assignment events, preserves times on edits and delivery, and starts a new cycle after reversal',async()=>{
+ const db=await PGlite.create();const execute=db.exec.bind(db);db.exec=async query=>{try{return await execute(query);}catch(error){error.message+=" | Query: "+query;throw error;}};try{
+  await db.exec("create role anon;create role authenticated;create table orders(id int primary key,status text,fee numeric);insert into orders values(1,'ready',65),(2,'assigned',95),(3,'preparing',0);");
+  await db.exec(sql);await db.exec(sql);
+  let rows=(await db.query('select * from orders order by id')).rows;assert.ok(rows.every(o=>o.ready_at===null&&o.dispatch_assigned_at===null),'historical times are never fabricated');
+  await db.exec("update orders set status='ready' where id=3");let first=(await db.query('select * from orders where id=3')).rows[0];assert.ok(first.ready_at);assert.equal(first.dispatch_assigned_at,null);
+  await db.exec("update orders set fee=95,status='ready',ready_at='2000-01-01',dispatch_assigned_at='2000-01-01' where id=3");let unchanged=(await db.query('select * from orders where id=3')).rows[0];assert.equal(+unchanged.ready_at,+first.ready_at);assert.equal(unchanged.dispatch_assigned_at,null);
+  await db.exec("update orders set status='assigned',ready_at='2000-01-01',dispatch_assigned_at='2000-01-01' where id=3");const assigned=(await db.query('select * from orders where id=3')).rows[0];assert.equal(+assigned.ready_at,+first.ready_at);assert.ok(+assigned.dispatch_assigned_at>=+first.ready_at);assert.ok(+assigned.dispatch_assigned_at>Date.parse('2026-01-01'));
+  await db.exec("update orders set status='on_route' where id=3;update orders set status='delivered' where id=3");const delivered=(await db.query('select * from orders where id=3')).rows[0];assert.equal(+delivered.dispatch_assigned_at,+assigned.dispatch_assigned_at);
+  await db.exec("update orders set status='ready' where id=3");let returned=(await db.query('select * from orders where id=3')).rows[0];assert.ok(+returned.ready_at>=+first.ready_at);assert.equal(returned.dispatch_assigned_at,null);
+  await db.exec("update orders set status='preparing' where id=3");const kitchen=(await db.query('select * from orders where id=3')).rows[0];assert.equal(kitchen.ready_at,null);assert.equal(kitchen.dispatch_assigned_at,null);
+  await db.exec("grant select on orders to authenticated;grant update(status) on orders to authenticated;set role authenticated;update orders set status='ready' where id=3");returned=(await db.query('select * from orders where id=3')).rows[0];assert.ok(returned.ready_at,'existing column-scoped staff update still works');await assert.rejects(db.exec("update orders set ready_at='2000-01-01' where id=3"),/permission denied/);
+  await db.exec("reset role");await db.exec("begin;update orders set status='assigned' where id=3;rollback;");const rolledBack=(await db.query('select * from orders where id=3')).rows[0];assert.equal(rolledBack.status,'ready');assert.equal(rolledBack.dispatch_assigned_at,null);
+  await db.exec("insert into orders(id,status,ready_at,dispatch_assigned_at) values(4,'ready','2000-01-01','2000-01-01'),(5,'preparing','2000-01-01','2000-01-01')");rows=(await db.query('select * from orders where id in (4,5) order by id')).rows;assert.ok(+rows[0].ready_at>Date.parse('2026-01-01'));assert.equal(rows[0].dispatch_assigned_at,null);assert.equal(rows[1].ready_at,null);
+ }finally{await db.close();}
+});

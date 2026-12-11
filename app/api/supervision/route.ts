@@ -10,7 +10,7 @@ export async function GET(request:Request){
  if(allowed!==true)return Response.json({error:'Esta vista es exclusiva de la cuenta personal de supervisión.'},{status:403,headers});
  // SELECT only: never import, quote, optimize, dispatch, check in/out, close or update.
  const queries=await Promise.all([
-  db.from('orders').select('id,order_number,delysoft_order_number,delivery_address,delivery_latitude,delivery_longitude,delivery_fee,status,fulfillment_type,created_at').is('deleted_at',null).order('created_at',{ascending:true}),
+  db.from('orders').select('id,order_number,delysoft_order_number,delivery_address,delivery_latitude,delivery_longitude,delivery_fee,status,fulfillment_type,created_at,ready_at,dispatch_assigned_at').is('deleted_at',null).order('created_at',{ascending:true}),
   db.from('profiles').select('id,full_name').eq('role','courier'),
   db.from('courier_shifts').select('id,courier_id,shift_code,started_at,is_available,pos_number,delivery_fee_total,assigned_order_count').is('ended_at',null),
   db.from('delivery_routes').select('id,courier_id,status,created_at,route_orders(order_id,stop_number)').in('status',['assigned','on_route']).order('created_at',{ascending:true}),

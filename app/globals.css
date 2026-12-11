@@ -665,3 +665,10 @@ html[data-theme="dark"] .supervision-title p,html[data-theme="dark"] .supervisio
 html[data-theme="dark"] .supervision-section-title select { background:#302137; border-color:#765E73; }
 @media(max-width:900px) { .supervision-layout { grid-template-columns:minmax(0,1fr); } .supervision-couriers { grid-auto-flow:column; grid-auto-columns:minmax(240px,70%); grid-template-columns:none; overflow-x:auto; max-height:none; } }
 @media(max-width:480px) { .supervision-page { padding:16px 12px 100px; } .supervision-stats { gap:7px; } .supervision-stats .supervision-card { padding:10px; border-radius:14px; } .supervision-stats span { font-size:10px; } .supervision-stats strong { font-size:23px; } .supervision-card { padding:12px; } }
+.supervision-timing-stats { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px; }
+.supervision-timing-stats span { display:block;font-size:12px;color:#765E73; }
+.supervision-timing-stats strong { display:block;font-size:clamp(18px,3vw,25px);font-weight:800;margin:3px 0; }
+.supervision-timing-stats small { display:block;font-size:11px;color:#765E73; }
+.supervision-timing-cell { min-width:150px; }
+html[data-theme="dark"] .supervision-timing-stats span,html[data-theme="dark"] .supervision-timing-stats small { color:#D8C6DD; }
+@media(max-width:480px) { .supervision-timing-stats { gap:7px; } .supervision-timing-stats .supervision-card { padding:10px; } .supervision-timing-stats span { font-size:10px; } .supervision-timing-stats small { font-size:10px; } }
