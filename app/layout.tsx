@@ -40,8 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <TouchZoomGuard />
-        <SessionControl />
-        {children}
+        <SessionControl>{children}</SessionControl>
       </body>
     </html>
   );

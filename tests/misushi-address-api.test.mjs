@@ -68,3 +68,7 @@ test("couriers, a changed ticket or an already assigned order cannot persist cor
  const uncovered=api({covered:false});const outside=await uncovered.post(body);assert.equal(outside.status,422);assert.equal(uncovered.writes.length,0);
  const failure=api({saveFailure:true});const result=await failure.post(body);assert.equal(result.status,502);assert.notEqual((await result.json()).saved,true);
 });
+
+test("the personal supervision account cannot call operational address lookups or writes",async()=>{
+ const a=api({role:"supervisor"});for(const action of ["resolve","search","quote"]){const result=await a.post({action,query:"Gabriel Pereira 3121",sessionId:"s",searchId:"b",placeId:"p"});assert.equal(result.status,403);}assert.equal(a.calls.length,0);assert.equal(a.writes.length,0);
+});

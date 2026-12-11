@@ -14,7 +14,7 @@ export function updateSession(request: NextRequest) {
   if (!hasSupabaseSessionCookie && !isLoginPage && !isAuthCallback && !isApiRoute && !isManifest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.search = "";
+    loginUrl.search = request.nextUrl.pathname==="/supervision"?"?next=/supervision":"";
     return NextResponse.redirect(loginUrl);
   }
 

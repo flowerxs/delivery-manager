@@ -31,7 +31,8 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.assign("/");
+      const destination=new URL(window.location.href).searchParams.get("next");
+      window.location.assign(destination==="/supervision"?destination:"/");
     } catch (error) {
       const detalle = error instanceof Error ? error.message : "Error desconocido";
       setError(

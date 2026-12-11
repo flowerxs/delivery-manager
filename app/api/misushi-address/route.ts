@@ -46,6 +46,10 @@ export async function POST(request: Request) {
     return Response.json({ error }, { status: 401 });
   }
 
+  const {data:account,error:accountError}=await supabase.from("profiles").select("role").eq("id",userId).maybeSingle();
+  if(accountError||!account)return Response.json({error:"No se pudieron comprobar tus permisos."},{status:503});
+  if(account.role==="supervisor")return Response.json({error:"La supervisión es de solo lectura."},{status:403});
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;

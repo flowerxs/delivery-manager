@@ -625,3 +625,43 @@ html[data-theme="dark"] .assignment-payment-dialog { background: #241A29; color:
 @media (max-width: 479px) { .assignment-payment-options { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 .route-payment { margin-top: 10px; padding: 10px 12px; border: 1px solid #B794F4; border-radius: 12px; font-size: 16px; font-weight: 700; }
+
+/* Personal read-only overview: compact cards, a large map and a horizontally scrollable table. */
+.supervision-page { width:100%; max-width:1500px; margin:0 auto; padding:22px 20px 100px; color:#3A0F3D; }
+.supervision-title { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
+.supervision-title h1 { font-size:clamp(24px,3vw,32px); font-weight:800; letter-spacing:-.03em; }
+.supervision-title p,.supervision-muted,.supervision-footer { font-size:12px; line-height:1.5; color:#765E73; }
+.supervision-title .supervision-eyebrow { color:#966843; font-size:10px; font-weight:800; letter-spacing:.12em; }
+.supervision-lock { padding:9px 12px; border:1px solid #B794F4; border-radius:24px; font-size:12px; font-weight:700; background:#B794F41A; }
+.supervision-card { min-width:0; padding:16px; border:1px solid #E8DCE7; border-radius:20px; background:#FFFFFF; }
+.supervision-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+.supervision-stats span { font-size:12px; color:#765E73; }
+.supervision-stats strong { display:block; font-size:28px; line-height:1.3; font-weight:800; }
+.supervision-layout { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr); gap:16px; margin-bottom:16px; }
+.supervision-section-title { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
+.supervision-section-title h2 { font-size:17px; font-weight:800; }
+.supervision-section-title>span { font-size:11px; color:#765E73; }
+.supervision-section-title label { display:flex; align-items:center; gap:8px; font-size:12px; }
+.supervision-section-title select { min-height:40px; border:1px solid #D6C6D8; border-radius:10px; padding:5px 10px; background:#FAF7F1; }
+.supervision-map .supervision-muted { margin-top:10px; }
+.supervision-couriers { display:grid; gap:10px; max-height:560px; overflow:auto; }
+.supervision-couriers article { border:1px solid #E8DCE7; border-radius:13px; padding:12px; }
+.supervision-courier-title { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+.supervision-couriers p { margin-top:5px; font-size:12px; }
+.supervision-trip { border-left:4px solid; padding-left:8px; }
+.supervision-chip { display:inline-flex; padding:5px 8px; border-radius:20px; background:#B794F425; font-size:11px; font-weight:700; white-space:nowrap; }
+.supervision-table-scroll { overflow-x:auto; }
+.supervision-table-scroll table { width:100%; min-width:700px; font-size:12px; border-collapse:collapse; }
+.supervision-table-scroll th { text-align:left; padding:10px; color:#765E73; font-size:10px; text-transform:uppercase; letter-spacing:.04em; }
+.supervision-table-scroll td { padding:12px 10px; border-top:1px solid #E8DCE7; vertical-align:middle; }
+.supervision-table-scroll td small { display:block; margin-top:4px; color:#765E73; font-size:10px; }
+.supervision-table-scroll td a { text-decoration:underline; text-underline-offset:3px; }
+.supervision-footer { margin-top:16px; }
+.supervision-warning { margin-bottom:14px; border:1px solid #FF8F7A; border-radius:12px; padding:12px; font-size:13px; }
+html[data-theme="dark"] .supervision-page { color:#FAF7F1; }
+html[data-theme="dark"] .supervision-card { background:#241A29; border-color:#59415F; }
+html[data-theme="dark"] .supervision-couriers article,html[data-theme="dark"] .supervision-table-scroll td { border-color:#59415F; }
+html[data-theme="dark"] .supervision-title p,html[data-theme="dark"] .supervision-muted,html[data-theme="dark"] .supervision-footer,html[data-theme="dark"] .supervision-table-scroll small,html[data-theme="dark"] .supervision-stats span,html[data-theme="dark"] .supervision-section-title>span,html[data-theme="dark"] .supervision-table-scroll th { color:#D8C6DD; }
+html[data-theme="dark"] .supervision-section-title select { background:#302137; border-color:#765E73; }
+@media(max-width:900px) { .supervision-layout { grid-template-columns:minmax(0,1fr); } .supervision-couriers { grid-auto-flow:column; grid-auto-columns:minmax(240px,70%); grid-template-columns:none; overflow-x:auto; max-height:none; } }
+@media(max-width:480px) { .supervision-page { padding:16px 12px 100px; } .supervision-stats { gap:7px; } .supervision-stats .supervision-card { padding:10px; border-radius:14px; } .supervision-stats span { font-size:10px; } .supervision-stats strong { font-size:23px; } .supervision-card { padding:12px; } }
