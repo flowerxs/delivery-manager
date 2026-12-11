@@ -45,3 +45,21 @@ test('missing or reserved courier links never send cash to a payment category or
 test('a prepared request that never reached Delysoft is not sent after the source becomes a pickup or cancellation',async()=>{
  for(const change of [{cancelled:true},{modality:'retiro'},{notes:'MYS'}]){const x=setup({payload:{saved:true}});Object.assign(x.snapshot.orders[0],change);await deliverDelysoftPos(x.db,x.call,x.read);assert.equal(x.job.status,'error');assert.equal(x.calls.some(c=>c.name==='asignar_cadete_delysoft'),false);}
 });
+
+test('an edited source already at the intended destination confirms only through explicit predecessor IDs',async()=>{
+ const x=setup({target:901});x.snapshot.orders[0].id='23456';x.snapshot.orders[0].previousSourceIds=['12345'];await deliverDelysoftPos(x.db,x.call,x.read);assert.equal(x.job.status,'confirmed');assert.equal(x.calls.some(c=>c.name==='asignar_cadete_delysoft'),false);
+});
+test('an edited source with another destination is flagged and never sends the obsolete order ID',async()=>{
+ const x=setup({target:902});x.snapshot.orders[0].id='23456';x.snapshot.orders[0].previousSourceIds=['12345'];await deliverDelysoftPos(x.db,x.call,x.read);assert.equal(x.job.status,'error');assert.equal(x.calls.some(c=>c.name==='asignar_cadete_delysoft'),false);
+});
+test('a reused display number does not establish source identity, and ambiguous predecessors fail closed',async()=>{
+ const x=setup({target:901});x.snapshot.orders[0].id='23456';x.snapshot.orders[0].number=96;await deliverDelysoftPos(x.db,x.call,x.read);assert.equal(x.job.status,'pending');
+ const y=setup({target:901});y.snapshot.orders=[{...y.snapshot.orders[0],id:'23456',previousSourceIds:['12345']},{...y.snapshot.orders[0],id:'34567',previousSourceIds:['12345']}];await deliverDelysoftPos(y.db,y.call,y.read);assert.equal(y.job.status,'error');assert.equal(y.calls.some(c=>c.name==='asignar_cadete_delysoft'),false);
+});
+test('a terminal POS conflict becomes an actionable error instead of waiting forever',async()=>{
+ const x=setup({remote:'confirmado',target:902,payload:{saved:true}});const call=async(name,args)=>name==='resultado_asignacion_delysoft'?{estado:'confirmado',resultados:[{pedido_id:12345,estado:'cambio_en_pos'}]}:x.call(name,args);await deliverDelysoftPos(x.db,call,x.read);assert.equal(x.job.status,'error');assert.equal(x.calls.some(c=>c.name==='asignar_cadete_delysoft'),false);
+});
+test('a cancelled edited source and an invalid timestamp can never confirm or dispatch',async()=>{
+ const x=setup({target:901,payload:{saved:true}});x.snapshot.orders[0].cancelled=true;await deliverDelysoftPos(x.db,x.call,x.read);assert.equal(x.job.status,'error');
+ const y=setup();y.snapshot.capturedAt='invalid';await assert.rejects(deliverDelysoftPos(y.db,y.call,y.read),/PC1/);assert.equal(y.calls.length,0);
+});

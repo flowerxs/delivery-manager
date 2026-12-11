@@ -186,3 +186,8 @@ test("invalid ticket alerts only count comandas after the last closure", async (
   assert.equal(after.invalidOrderNumbers, 1);
   assert.equal(after.orders.length, 1);
 });
+
+test('explicit prior non-credit movement IDs survive live parsing without trusting display numbers or malformed movements',async()=>{
+ const p=page();p.pedidos[0].movimientos=[{id:123,nota_credito:false},{id:'124',nota_credito:false},{id:125,nota_credito:true},{id:126},{id:0,nota_credito:false},null];
+ const result=await readDelysoftLive(async()=>p,'2026-12-04');assert.deepEqual(result.orders[0].previousSourceIds,['123','124']);assert.deepEqual(result.orders[0].movements,[]);
+});

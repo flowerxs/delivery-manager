@@ -1,6 +1,6 @@
 import { isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
 
-export type LiveOrder = DelysoftDemoOrder & { date: string };
+export type LiveOrder = DelysoftDemoOrder & { date: string; previousSourceIds?: string[] };
 export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number };
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
@@ -28,6 +28,17 @@ export function isNonDelivery(address: string, modality?: string | null, notes?:
 export function montevideoDate(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Montevideo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
   return ["year", "month", "day"].map((key) => parts.find((p) => p.type === key)!.value).join("-");
+}
+
+/** Only explicit non-credit movements prove an earlier source ID; display numbers never do. */
+function previousSourceIds(raw: Record<string, unknown>): string[] {
+ const movements=raw.movimientos;
+ if(!Array.isArray(movements)||movements.length>200)return [];
+ return [...new Set(movements.flatMap(value=>{
+  if(!value||typeof value!=="object"||Array.isArray(value))return [];
+  const movement=value as Record<string,unknown>,id=delysoftPositiveInteger(movement.id);
+  return id!==null&&movement.nota_credito===false?[String(id)]:[];
+ }))];
 }
 
 /** Read the complete snapshot before any write; never mix versions or accept partial pagination. */
@@ -84,7 +95,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
       if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(date) || !Number.isFinite(Date.parse(`${date}-03:00`))) throw new Error("Fecha del pedido no válida.");
       if (!date.startsWith(`${day}T`)) continue;
       const previous = orders.get(order.id);
-      if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date });
+      if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date, previousSourceIds: previousSourceIds(validOrders[i]) });
     }
     cursor = page.nextCursor;
     if (!cursor) return { version, capturedAt, orders: [...orders.values()], invalidOrderNumbers };
