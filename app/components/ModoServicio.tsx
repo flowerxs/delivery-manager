@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {SERVICE_RESUME_KEY} from "../../utils/app-version";
 import { requestManualRefresh } from "../../utils/supabase/manual-refresh";
 
 export default function ModoServicio({ children }: { children: (activo: boolean) => ReactNode }) {
@@ -18,6 +19,15 @@ export default function ModoServicio({ children }: { children: (activo: boolean)
     setActivo(false);
     if (document.fullscreenElement === raiz.current) void document.exitFullscreen().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let resume=false;
+    try { resume=sessionStorage.getItem(SERVICE_RESUME_KEY)===window.location.pathname; } catch {}
+    if(!resume)return;
+    // Restore the workspace; native fullscreen requires a new user gesture.
+    const frame=requestAnimationFrame(()=>{try{sessionStorage.removeItem(SERVICE_RESUME_KEY);}catch{}activoRef.current=true;setActivo(true);});
+    return()=>cancelAnimationFrame(frame);
+  },[]);
 
   useEffect(() => {
     if (!activo || !raiz.current) return;

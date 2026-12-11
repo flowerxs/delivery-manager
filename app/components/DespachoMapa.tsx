@@ -202,7 +202,7 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
         </div>
       </div>
     </div>;
-  return <section className={vistaServicio ? "dispatch dispatch-service" : "dispatch"} aria-label="Despacho de pedidos" aria-busy={ocupado} data-dragging={Boolean(arrastre)}>
+  return <section className={vistaServicio ? "dispatch dispatch-service" : "dispatch"} aria-label="Despacho de pedidos" aria-busy={ocupado} data-version-update-blocked={Boolean(ids.length || cadeteId || cadeteRapido || pedidoManualId || grupoRapido || confirmacion)} data-dragging={Boolean(arrastre)}>
     {vistaServicio && <div className="service-next">
       <div className="service-next-summary">
         <h2>{pedidoManual ? "Salida manual" : "Próxima salida"}</h2>
