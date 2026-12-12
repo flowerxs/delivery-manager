@@ -16,10 +16,13 @@ type Pedido = { id: string; order_number: number; customer_name: string; deliver
 type Cadete = DispatchCourier;
 export type PropuestaMapa = { courierId: string | null; stops: { id: string; delivery_latitude?: number | null; delivery_longitude?: number | null }[]; color?: string; label?: string; feasible?: boolean; durationSeconds?: number };
 const SIN_PROPUESTAS: PropuestaMapa[] = [];
+const SIN_PEDIDOS: Pedido[] = [];
+const COLOR_EN_COCINA = "#667085";
+const COLOR_LISTO = "#75429D";
 type Confirmacion = { courierId: string; ids: string[]; warning: boolean };
 
-export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina, vistaServicio = false }: {
-  pedidos: Pedido[]; cadetes: Cadete[]; propuestas?: PropuestaMapa[]; onAsignado: () => Promise<unknown>;
+export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina, vistaServicio = false }: {
+  pedidos: Pedido[]; pedidosEnCocina?: Pedido[]; cadetes: Cadete[]; propuestas?: PropuestaMapa[]; onAsignado: () => Promise<unknown>;
   pedidoEnfocado?: Pedido | null; enfoqueVersion?: number; onCerrarEnfoque?: () => void;
   onCalcular?: () => void; calculando?: boolean; planCalculado?: boolean; errorCalculo?: string;
   sinUbicacion?: number;
@@ -73,17 +76,17 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
   const paso = !ids.length ? 0 : !seleccionado ? 1 : 2;
   const puntos = useMemo<PuntoMapa[]>(() => [
     { id: "local", lat: -34.914198, lng: -56.1589803, titulo: "Misushi MVD", color: "#3A0F3D" },
+    ...pedidosEnCocina.filter((p) => !pedidosPorId.has(p.id) && Number.isFinite(p.delivery_latitude) && Number.isFinite(p.delivery_longitude)).map((p) => ({
+      id: p.id, lat: p.delivery_latitude as number, lng: p.delivery_longitude as number,
+      titulo: `Pedido #${p.order_number} · En cocina`, numeroPedido: p.order_number,
+      detalle: p.delivery_address, color: COLOR_EN_COCINA, soloVista: true, discreto: pedidoEnfocado?.id !== p.id, destacado: pedidoEnfocado?.id === p.id,
+    })),
     ...pedidos.filter((p) => Number.isFinite(p.delivery_latitude) && Number.isFinite(p.delivery_longitude)).map((p) => ({
       id: p.id, lat: p.delivery_latitude as number, lng: p.delivery_longitude as number,
       titulo: `Pedido #${p.order_number}`, numeroPedido: p.order_number, detalle: p.delivery_address, seleccionado: seleccion.includes(p.id), destacado: pedidoEnfocado?.id === p.id,
-      color: gruposPorPedido.get(p.id)?.color ?? "#667085", grupo: gruposPorPedido.get(p.id)?.label,
+      color: gruposPorPedido.get(p.id)?.color ?? COLOR_LISTO, grupo: gruposPorPedido.get(p.id)?.label,
     })),
-    ...(pedidoEnfocado && !pedidosPorId.has(pedidoEnfocado.id) && Number.isFinite(pedidoEnfocado.delivery_latitude) && Number.isFinite(pedidoEnfocado.delivery_longitude) ? [{
-      id: pedidoEnfocado.id, lat: pedidoEnfocado.delivery_latitude as number, lng: pedidoEnfocado.delivery_longitude as number,
-      titulo: `Pedido #${pedidoEnfocado.order_number} · En cocina`, numeroPedido: pedidoEnfocado.order_number,
-      detalle: pedidoEnfocado.delivery_address, color: "#B794F4", soloVista: true, destacado: true,
-    }] : []),
-  ], [pedidos, seleccion, pedidoEnfocado, pedidosPorId, gruposPorPedido]);
+  ], [pedidos, pedidosEnCocina, seleccion, pedidoEnfocado, pedidosPorId, gruposPorPedido]);
   const termino = busqueda.trim().toLocaleLowerCase();
   const visibles = pedidos.filter((p) => `${p.order_number} ${p.customer_name} ${p.delivery_address}`.toLocaleLowerCase().includes(termino));
   const mostrarLista = listaAbierta || Boolean(termino);
@@ -171,12 +174,12 @@ export default function DespachoMapa({ pedidos, cadetes, propuestas = SIN_PROPUE
         {sinUbicacion > 0 && <p role="status" className="dispatch-warning m-3">{sinUbicacion} pedidos quedan en espera sin ubicación. Revisá sus direcciones en Pedidos.</p>}
         <div id={listaId} hidden={!mostrarLista} className="dispatch-order-results">
           {!visibles.length && <p className="dispatch-empty-search">{pedidos.length ? "No hay coincidencias." : "Todavía no hay pedidos listos."}</p>}
-          {visibles.map((p) => <button key={p.id} type="button" disabled={ocupado} aria-pressed={ids.includes(p.id)} onClick={() => alternar(p.id)} className={`dispatch-order-option ${ids.includes(p.id) ? "is-selected" : ""}`}><strong style={{ borderLeft: `5px solid ${gruposPorPedido.get(p.id)?.color ?? "#667085"}`, paddingLeft: 7 }}>#{String(p.order_number).padStart(3, "0")}</strong><span><b>{p.customer_name}</b><small>{gruposPorPedido.get(p.id)?.label ?? (planCalculado ? "En espera" : "Sin grupo")} · {p.delivery_address}</small>{(!Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)) && <small>Sin punto en mapa</small>}</span><DispatchIcon name={ids.includes(p.id) ? "check" : "order"} /></button>)}
+          {visibles.map((p) => <button key={p.id} type="button" disabled={ocupado} aria-pressed={ids.includes(p.id)} onClick={() => alternar(p.id)} className={`dispatch-order-option ${ids.includes(p.id) ? "is-selected" : ""}`}><strong style={{ borderLeft: `5px solid ${gruposPorPedido.get(p.id)?.color ?? COLOR_LISTO}`, paddingLeft: 7 }}>#{String(p.order_number).padStart(3, "0")}</strong><span><b>{p.customer_name}</b><small>{gruposPorPedido.get(p.id)?.label ?? (planCalculado ? "En espera" : "Sin grupo")} · {p.delivery_address}</small>{(!Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)) && <small>Sin punto en mapa</small>}</span><DispatchIcon name={ids.includes(p.id) ? "check" : "order"} /></button>)}
         </div>
         {pedidoEnfocado && <div className="dispatch-focused-order" role="status"><span><strong>Pedido #{pedidoEnfocado.order_number}</strong> · {pedidosPorId.has(pedidoEnfocado.id) ? "Listo para salir" : "En cocina · solo consulta"}</span><button type="button" onClick={onCerrarEnfoque} aria-label="Dejar de destacar el pedido"><DispatchIcon name="close" /></button></div>}
         <div className="dispatch-map-frame" data-kitchen-map-drop>
-          <MapaInteractivo puntos={puntos} altura="h-[340px] sm:h-[410px] md:h-[500px]" ajustarAPuntos centrarEnId={pedidoEnfocado?.id} enfoqueVersion={enfoqueVersion} onPuntoClick={alternar} onPedidoArrastre={arrastrar} etiqueta="Mapa de pedidos listos: tocá para seleccionar o arrastrá hacia un cadete" />
-          <div className="dispatch-map-hint" aria-hidden="true"><span className={`dispatch-status-dot ${ids.length ? "is-selected" : ""}`} />{arrastre ? "Soltá sobre un cadete" : ids.length ? `${ids.length} ${ids.length === 1 ? "seleccionado" : "seleccionados"} · podés sumar más` : pedidos.length ? "Elegí uno o varios pedidos" : "Los pedidos aparecen al estar listos"}</div>
+          <MapaInteractivo puntos={puntos} altura="h-[340px] sm:h-[410px] md:h-[500px]" ajustarAPuntos centrarEnId={pedidoEnfocado?.id} enfoqueVersion={enfoqueVersion} onPuntoClick={alternar} onPedidoArrastre={arrastrar} etiqueta="Mapa de despacho. En gris, pedidos en cocina. En color, pedidos listos para asignar." />
+          <div className="dispatch-map-hint" aria-hidden="true"><span className={`dispatch-status-dot ${ids.length ? "is-selected" : ""}`} />{arrastre ? "Soltá sobre un cadete" : ids.length ? `${ids.length} ${ids.length === 1 ? "seleccionado" : "seleccionados"} · podés sumar más` : "Gris · En cocina / Color · Listo"}</div>
         </div>
       </div>
       <div className="dispatch-dock">

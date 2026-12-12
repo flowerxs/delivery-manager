@@ -13,6 +13,7 @@ export type PuntoMapa = Coordenada & {
   numeroPedido?: number;
   seleccionado?: boolean;
   soloVista?: boolean;
+  discreto?: boolean;
   destacado?: boolean;
   grupo?: string;
 };
@@ -148,14 +149,14 @@ export default function MapaInteractivo({
           popup.appendChild(detalle);
         }
         const marcador = leaflet.circleMarker([punto.lat, punto.lng], {
-          radius: punto.destacado ? 18 : 13,
+          radius: punto.discreto ? 6 : punto.destacado ? 18 : 13,
           color: "#FFFFFF",
-          weight: 4,
+          weight: punto.discreto ? 1.5 : 4,
           fillColor: punto.color ?? "#F04438",
-          fillOpacity: 1,
+          fillOpacity: punto.discreto ? 0.65 : 1,
           className: "pedido-mapa-marker",
         }).addTo(mapa).bindPopup(popup);
-        if (punto.numeroPedido !== undefined) {
+        if (punto.numeroPedido !== undefined && !punto.discreto) {
           const etiquetaPedido = document.createElement("strong");
           etiquetaPedido.textContent = `#${String(punto.numeroPedido).padStart(3, "0")}`;
           marcador.bindTooltip(etiquetaPedido, {
@@ -170,7 +171,7 @@ export default function MapaInteractivo({
         if (punto.destacado && `${punto.id}:${punto.lat}:${punto.lng}:${enfoqueVersion}` !== firmaFocoRef.current) marcador.openPopup();
       }
 
-      const firmaAjuste = puntos.map((punto) => `${punto.id}:${punto.lat}:${punto.lng}`).join("|");
+      const firmaAjuste = puntos.map((punto) => `${punto.id}:${punto.lat}:${punto.lng}`).sort().join("|");
       if (ajustarAPuntos && puntos.length > 0 && firmaAjuste !== firmaAjusteRef.current) {
         const ubicaciones = [
           ...puntos.map((punto) => [punto.lat, punto.lng] as [number, number]),

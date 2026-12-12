@@ -592,7 +592,7 @@ export default function Rutas() {
           {esOperaciones && (
             <>
               <div ref={mapaDespachoRef} tabIndex={-1} aria-label="Mapa del despacho" className="scroll-mt-4 focus-visible:outline-2 focus-visible:outline-[#B794F4]">
-                <DespachoMapa pedidos={pedidosListos} cadetes={cadetesDespacho} propuestas={propuestaVuelta?.routes ?? []} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void optimizarVuelta()} calculando={optimizando} planCalculado={Boolean(propuestaVuelta)} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={propuestaVuelta?.stale} errorCalculo={errorOptimizacion} />
+                <DespachoMapa pedidos={pedidosListos} pedidosEnCocina={pedidosPendientes} cadetes={cadetesDespacho} propuestas={propuestaVuelta?.routes ?? []} onAsignado={cargarDatos} pedidoEnfocado={pedidoEnfocado} enfoqueVersion={enfoque?.version} onCerrarEnfoque={() => setEnfoque(null)} onCalcular={() => void optimizarVuelta()} calculando={optimizando} planCalculado={Boolean(propuestaVuelta)} sinUbicacion={pedidosListos.filter((p) => !Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)).length} planDesactualizado={propuestaVuelta?.stale} errorCalculo={errorOptimizacion} />
               </div>
               <details className="rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] px-4 pb-4">
                 <summary className="flex min-h-14 cursor-pointer items-center font-semibold">Cadetes en camino ({ubicaciones.length})</summary>
