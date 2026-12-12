@@ -15,6 +15,7 @@ const misushiAliases = [
   ["av rivera", "Avenida General Fructuoso Rivera"], ["av brasil", "Avenida Brasil"],
   ["AV. MILLÁN", "Avenida Millán"], ["av agraciada", "Avenida Agraciada"], ["av garzon", "Avenida Eugenio Garzón"],
   ["ECHEVERRIANZA", "Echevarriarza"],
+  ["pedro berro", "Pedro F. Berro"],
 ];
 for (const [alias, canonical] of misushiAliases) {
   test(`Misushi alias ${alias} searches and quotes the same precise door`, async () => {
