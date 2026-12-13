@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
-import { delysoftAddressParts } from "../../utils/delysoft-address";
+import { delysoftAddressParts, sameDelysoftDoor } from "../../utils/delysoft-address";
 
 type Suggestion = { placeId: string; label: string; detail: string };
 export default function VerificarDireccionDelysoft({ id, address, number }: { id: string; address: string; number: string }) {
   const [open, setOpen] = useState(false);
+  const originalDoor = delysoftAddressParts(address)?.number;
   const originalQuery = delysoftAddressParts(address)?.query ?? address.replace(/^\s*\[entrega\]\s*/i, "");
   const [query, setQuery] = useState(originalQuery);
   const [search, setSearch] = useState<{ sessionId: string; searchId: string; suggestions: Suggestion[] } | null>(null);
@@ -42,14 +43,22 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
             if (!controller.signal.aborted) { setOpen(false); window.dispatchEvent(new Event("operaciones:actualizar")); }
             return;
           }
-          if (!controller.signal.aborted) { setSearch(result); setError(result.suggestions?.length ? "" : "Probá con la calle y el número de puerta."); }
+          setSearch(result);
+          setCanRetry(result.quoteUnavailable === true);
+          setError(result.quoteUnavailable ? "Se encontró una sugerencia para la puerta. La cobertura y la tarifa siguen pendientes." :
+            result.suggestions?.length ? "" : "Probá con la calle y el número de puerta.");
         } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "No se pudo buscar."); }
       })();
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [open, query, id, address, originalQuery, lookupAttempt]);
+  const expectedDoor = delysoftAddressParts(query)?.number;
+  const changedBis = Boolean(originalDoor?.endsWith(" bis") && originalDoor !== expectedDoor);
+  const noMatchingBis = Boolean(expectedDoor?.endsWith(" bis") && search?.suggestions.length
+    && !search.suggestions.some((item) => sameDelysoftDoor(query, item.label)));
+
   async function select(item: Suggestion) {
-    if (!search || busy) return;
+    if (!search || busy || changedBis || (expectedDoor?.endsWith(" bis") && !sameDelysoftDoor(query, item.label))) return;
     setBusy(true); setError(""); setCanRetry(false);
     try {
       const db = createClient();
@@ -76,6 +85,9 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
       <p className="my-3 break-words text-sm">Ticket: {address}</p>
       <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
       <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan. Las correcciones verificadas de calle y puerta se recordarán para próximos pedidos.</p>
+      {(changedBis || noMatchingBis) && <p role="status" className="mt-3">
+        {changedBis ? "Conservá el número bis de la comanda." : "El mapa no ofrece una coincidencia para esta puerta bis."} Si el mostrador confirma la dirección, usá Preparar manualmente en Inicio.
+      </p>}
       {busy && <p role="status" className="mt-3">Verificando ubicación y tarifa…</p>}
       {error && <div className="mt-3">
         <p role="alert">{error}</p>
@@ -84,7 +96,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
           Reintentar verificación
         </button>}
       </div>}
-      <div className="mt-3 space-y-2">{search?.suggestions.map((item) => <button type="button" disabled={busy} onClick={() => void select(item)} key={item.placeId} className="min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3 text-left"><strong className="block">{item.label}</strong><span className="text-sm text-[#765E73]">{item.detail}</span></button>)}</div>
+      <div className="mt-3 space-y-2">{search?.suggestions.map((item) => <button type="button" disabled={busy || changedBis || (expectedDoor?.endsWith(" bis") && !sameDelysoftDoor(query, item.label))} onClick={() => void select(item)} key={item.placeId} className="min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3 text-left"><strong className="block">{item.label}</strong><span className="text-sm text-[#765E73]">{item.detail}</span></button>)}</div>
     </section></div>}
   </>;
 }

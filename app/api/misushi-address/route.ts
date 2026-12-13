@@ -75,8 +75,14 @@ export async function POST(request: Request) {
       if (query.length < 3 || query.length > 180) return Response.json({ error: "Escribí calle y número de puerta." }, { status: 400 });
       const budget = AbortSignal.timeout(45000);
       const search: { current: SearchResult | null } = { current: null };
+      let quoteUnavailable = false;
       const call = async (name:string,args:Record<string,unknown>) => {
-        const result = await callMisushiTool(name, args, budget);
+        const result = await callMisushiTool(name, args, budget).catch((error: unknown) => {
+          if (name !== "cotizar_direccion_envios") throw error;
+          quoteUnavailable = true;
+          console.warn("[misushi-address] Coverage lookup failed during address resolution");
+          return null;
+        });
         if (name === "buscar_direccion_envios") search.current = result as SearchResult;
         return result;
       };
@@ -84,7 +90,7 @@ export async function POST(request: Request) {
       const point=remembered?remembered.point:await locateDelysoftAddress(query,call);
       if (point) return Response.json({ resolved: true, address: query, ...point, quoteable: true }, { headers: { "Cache-Control": "no-store" } });
       const result = search.current ?? await callMisushiTool<SearchResult>("buscar_direccion_envios", { local: LOCAL, direccion: delysoftAddressParts(query)?.query ?? query }, budget);
-      return Response.json({ resolved: false, sessionId: result.sesion_id, searchId: result.busqueda_id, suggestions: result.sugerencias ?? [] }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ resolved: false, quoteUnavailable, sessionId: result.sesion_id, searchId: result.busqueda_id, suggestions: result.sugerencias ?? [] }, { headers: { "Cache-Control": "no-store" } });
     }
     if (body.action === "search") {
       const query = typeof body.query === "string" ? body.query.trim() : "";
@@ -117,6 +123,11 @@ export async function POST(request: Request) {
         return Response.json({ error: "Escribí calle y número de puerta." }, { status: 400 });
       }
       if(orderContext&&typeof body.expectedQuery!=="string")return Response.json({error:"Indicá la calle y el número verificados."},{status:400});
+      const originalDoor = orderContext && delysoftAddressParts(orderContext.delivery_address)?.number;
+      if (originalDoor && originalDoor.endsWith(" bis") && typeof body.expectedQuery === "string"
+        && delysoftAddressParts(body.expectedQuery)?.number !== originalDoor) {
+        return Response.json({ error: "Conservá el número bis de la comanda. El número sin bis corresponde a otra puerta." }, { status: 422 });
+      }
       const result = await callMisushiTool<QuoteResult>("cotizar_direccion_envios", {
         local: LOCAL,
         sesion_id: body.sessionId as string,
