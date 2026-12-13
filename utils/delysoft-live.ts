@@ -95,16 +95,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
       if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(date) || !Number.isFinite(Date.parse(`${date}-03:00`))) throw new Error("Fecha del pedido no válida.");
       if (!date.startsWith(`${day}T`)) continue;
       const previous = orders.get(order.id);
-      if (!previous || previous.revision < order.revision) {
-        // Pass an explicit pickup modality so the importer can reconcile existing orders.
-        const pickupFromNotes = isDelysoftPickup("", null, order.notes);
-        orders.set(order.id, {
-          ...order,
-          ...(pickupFromNotes ? { modality: "RETIRO" } : {}),
-          date,
-          previousSourceIds: previousSourceIds(validOrders[i]),
-        });
-      }
+      if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date, previousSourceIds: previousSourceIds(validOrders[i]) });
     }
     cursor = page.nextCursor;
     if (!cursor) return { version, capturedAt, orders: [...orders.values()], invalidOrderNumbers };
