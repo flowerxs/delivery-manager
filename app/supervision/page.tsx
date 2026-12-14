@@ -1,6 +1,7 @@
 "use client";
 import {useCallback,useMemo,useState} from 'react';
 import Link from 'next/link';
+import AddressDiagnostics from '../components/AddressDiagnostics';
 import MapaInteractivo from '../components/MapaInteractivo';
 import {createClient} from '../../utils/supabase/client';
 import {useOperationalUpdates} from '../../utils/supabase/live-updates';
@@ -43,6 +44,7 @@ export default function SupervisionPage(){
    const route=data.routes.find(r=>r.route_orders.some(s=>s.order_id===order.id)),courier=data.couriers.find(c=>c.id===route?.courier_id),payment=data.payments.find(p=>p.order_id===order.id),located=points.some(p=>p.id===order.id),timing=supervisionDispatchTiming(order,data.observedAt);
    return <tr key={order.id}><td><strong>#{supervisionOrderNumber(order)}</strong></td><td>{located?<a href="#mapa" onClick={()=>{setFocus(order.id);setFocusVersion(v=>v+1)}}>{order.delivery_address}</a>:order.delivery_address}<small>{order.fulfillment_type==='pickup'?'Retira en local':!Number.isFinite(order.delivery_latitude)?'Sin ubicación guardada':order.delivery_fee==null?'Sin tarifa':money.format(order.delivery_fee)+' de envío'}</small></td><td><span className="supervision-chip">{supervisionStatus(order.status)}</span></td><td>{courier?.full_name??'—'}</td><td>{payment?.method==='pos'&&payment.pos_number?'POS '+payment.pos_number:paymentLabel(payment?.method)}</td><td>{time(order.created_at)}</td><td className="supervision-timing-cell">{timing.kind==='not_ready'?'—':<><strong>{formatDispatchWait(timing.milliseconds)}{timing.kind==='waiting'?' esperando':''}</strong>{timing.readyAt&&<small>Listo {time(timing.readyAt)}{timing.assignedAt?' · Asignado '+time(timing.assignedAt):''}</small>}</>}</td></tr>;
   })}</tbody></table>{!orders.length&&<p className="supervision-muted">No hay pedidos en este estado.</p>}</div></section>
+  <AddressDiagnostics />
   <footer className="supervision-footer"><p>La espera se mide desde que se marca Listo hasta que se asigna al cadete. Los pedidos anteriores a activar el registro pueden aparecer sin hora registrada. Asignado no confirma la salida del local.</p><p>Delysoft: {data.source?.enabled?'recepción habilitada':'recepción deshabilitada'} · Última lectura {time(data.source?.captured_at)}</p><p>Asignaciones pendientes de confirmar: {data.assignments.pending}{data.assignments.errors?' · '+data.assignments.errors+' para revisar':''}</p><p>Esta vista no importa pedidos, no busca direcciones, no asigna vueltas ni comparte tu ubicación.</p></footer>
  </main>;
 }

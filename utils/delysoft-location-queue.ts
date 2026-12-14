@@ -1,4 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {createAddressAttemptTrace} from "./address-attempt-trace";
 import {locateDelysoftAddress} from "./delysoft-address";
 type Call=(name:string,args:Record<string,unknown>)=>Promise<unknown>;
 type Pending={source_id:number;orders:{id:string;delysoft_order_number:number;delivery_address:string;status:string}|null};
@@ -14,22 +15,30 @@ export async function processDelysoftLocations(db:SupabaseClient,call:Call,resol
   .in("orders.status",["pending","preparing","ready"]);
  const batch=await query().or(due).order("location_attempted_at",{ascending:true,nullsFirst:true}).order("source_id").limit(3);
  if(batch.error)throw new Error("No se pudo consultar la cola de direcciones.");
- const entries=(batch.data??[]) as unknown as Pending[];
+ let entries=(batch.data??[]) as unknown as Pending[];
  let located=0,failed=0;
  if(entries.length){
-  const {error}=await db.rpc("mark_delysoft_location_attempts",{p_source_ids:entries.map(e=>e.source_id)});
-  if(error)throw new Error("No se pudo registrar el intento de ubicación.");
+  const {data:claims,error}=await db.rpc("claim_delysoft_location_attempts",{p_source_ids:entries.map(e=>e.source_id)});
+  if(error||!Array.isArray(claims))throw new Error("No se pudo registrar el intento de ubicación. Revisá la activación del diagnóstico.");
+  const claimed=claims as {source_id:number;attempt_id:string;order_id:string;order_number:number;input_address:string;order_status:string}[];
+  const attempts=new Map(claimed.map(row=>[row.source_id,row.attempt_id]));
+  entries=claimed.map(row=>({source_id:row.source_id,orders:{id:row.order_id,delysoft_order_number:row.order_number,delivery_address:row.input_address,status:row.order_status}}));
   await Promise.all(entries.map(async entry=>{
    const order=entry.orders;let phase="lookup";
    if(!order){failed++;return;}
+   const {trace,call:tracedCall}=createAddressAttemptTrace(order.delivery_address,call);
+   let outcome="no_match";
    try{
-    const point=await resolve(order.delivery_address,call);
+    const point=await resolve(order.delivery_address,tracedCall);
     if(!point){console.info("[delysoft-location] no precise covered match",{sourceId:entry.source_id,orderNumber:order.delysoft_order_number});return;}
-    phase="save";
+    phase="save";trace.phase=phase;
     const {error}=await db.rpc("locate_delysoft_order",{p_order_id:order.id,p_expected_address:order.delivery_address,p_latitude:point.latitude,p_longitude:point.longitude,p_zone_id:point.zone.id,p_zone_name:point.zone.name,p_fee:point.zone.fee});
-    if(error){failed++;console.warn("[delysoft-location] save rejected",{sourceId:entry.source_id,orderNumber:order.delysoft_order_number,code:error.code});return;}
-    located++;
-   }catch{failed++;console.warn("[delysoft-location] attempt failed",{sourceId:entry.source_id,orderNumber:order.delysoft_order_number,phase});}
+    if(error){outcome="save_rejected";trace.error=error.code;failed++;console.warn("[delysoft-location] save rejected",{sourceId:entry.source_id,orderNumber:order.delysoft_order_number,code:error.code});return;}
+    located++;outcome="located";
+   }catch(error){outcome=phase==="save"?"save_rejected":"provider_error";trace.error=error instanceof Error?error.message.slice(0,240):"Falló la consulta.";failed++;console.warn("[delysoft-location] attempt failed",{sourceId:entry.source_id,orderNumber:order.delysoft_order_number,phase});}
+   finally{
+    try{const logged=await db.rpc("record_delivery_address_attempt",{p_id:attempts.get(entry.source_id),p_outcome:outcome,p_trace:trace});if(logged.error)console.warn("[delysoft-location] diagnostic unavailable",{code:logged.error.code});}catch{console.warn("[delysoft-location] diagnostic unavailable");}
+   }
   }));
  }
  const [pending,runnable]=await Promise.all([query().order("source_id").limit(10),query().or(due).limit(1)]);

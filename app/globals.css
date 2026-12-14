@@ -672,3 +672,21 @@ html[data-theme="dark"] .supervision-section-title select { background:#302137; 
 .supervision-timing-cell { min-width:150px; }
 html[data-theme="dark"] .supervision-timing-stats span,html[data-theme="dark"] .supervision-timing-stats small { color:#D8C6DD; }
 @media(max-width:480px) { .supervision-timing-stats { gap:7px; } .supervision-timing-stats .supervision-card { padding:10px; } .supervision-timing-stats span { font-size:10px; } .supervision-timing-stats small { font-size:10px; } }
+.address-diagnostics { margin:16px 0; }
+.address-diagnostics summary { cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px;font-weight:700; }
+.address-diagnostics summary>span { font-size:11px;font-weight:400;color:#765E73; }
+.address-diagnostics-content { padding-top:12px; }
+.address-diagnostic-attempt { border-top:1px solid #E8DCE7;padding:12px 0; }
+.address-diagnostic-attempt>summary { min-height:38px; }
+.address-diagnostic-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:12px 0;font-size:12px; }
+.address-diagnostic-grid h3 { font-weight:700;margin-bottom:5px; }
+.address-diagnostic-grid pre,.address-diagnostic-grid code { white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px; }
+.address-diagnostic-grid pre { background:#FAF7F1;border-radius:10px;padding:10px; }
+.address-diagnostic-grid li,.address-diagnostic-grid p { margin:7px 0; }
+.address-diagnostic-grid small { display:block;color:#765E73;font-size:10px; }
+html[data-theme="dark"] .address-diagnostics summary>span,html[data-theme="dark"] .address-diagnostic-grid small { color:#D8C6DD; }
+html[data-theme="dark"] .address-diagnostic-grid pre { background:#302137; }
+html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
+@media(max-width:600px) { .address-diagnostic-grid { grid-template-columns:minmax(0,1fr);gap:10px; } }
+.address-diagnostics>summary::after,.address-diagnostic-attempt>summary::after { content:'+';margin-left:auto;font-size:18px;line-height:1; }
+.address-diagnostics[open]>summary::after,.address-diagnostic-attempt[open]>summary::after { content:'−'; }
