@@ -219,3 +219,14 @@ test('verified Francisco Vidal and Montecaseros variants normalize without fuzzy
  assert.equal(sameDelysoftDoor('Francisco Vidal 759','Francisco C. Vidal 759'),false);
  assert.equal(sameDelysoftDoor('Montecaseros 2591','Monte Caseros 2592'),false);
 });
+
+test('the exact Delysoft ticket for Carlos Maria Maggiolo searches the official Ma spelling and retains the apartment outside the query',async()=>{
+ const raw='Ingeniero Carlos María Maggiolo 605, apto. 2, entre Ibiray y José H Figueira';
+ const official='Ing. Carlos Ma. Maggiolo 605, 11300 Montevideo, Departamento de Montevideo, Uruguay';
+ for(const ticket of [raw,'Ing. Carlos Maria Maggiolo 605 /2','Carlos María Maggiolo 605 apt2']){
+  assert.equal(delysoftAddressParts(ticket)?.query,'Ingeniero Carlos Ma. Maggiolo 605, Montevideo');
+  assert.equal(sameDelysoftDoor(ticket,official),true);const mock=service(['Ingeniero Carlos Ma. Maggiolo 605'],{...point,label:official});assert.ok(await locateDelysoftAddress(ticket,mock.call));assert.equal(mock.calls[0].args.direccion,'Ingeniero Carlos Ma. Maggiolo 605, Montevideo');assert.equal(mock.calls.length,2);
+  for(const wrong of ['Ingeniero Carlos A. Arocena 605','Ingeniero Carlos María Morales 605','Av Sarmiento Y Ing Carlos Maria Maggiolo','Ingeniero Carlos Ma. Maggiolo 606','Ingeniero Carlos Ma. Maggiolo 605 bis'])assert.equal(sameDelysoftDoor(ticket,wrong),false,wrong);
+ }
+ assert.equal(sameDelysoftDoor('Ingeniero Carlos María Maggiolo 605 bis',official),false);
+});
