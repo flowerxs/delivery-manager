@@ -1,9 +1,26 @@
+export type DelysoftSourcePoint={latitude:number;longitude:number;origin:'delysoft_web'};
+export type SourcePointStatus='available'|'not_provided'|'invalid'|'needs_confirmation'|'excluded';
+/** A web pin is origin data, not a guarantee of an exact door, coverage or shipping price. */
+export function readDelysoftSourcePoint(raw:Record<string,unknown>,eligible:boolean){
+ if(!Object.hasOwn(raw,'latitud')&&!Object.hasOwn(raw,'longitud')&&!Object.hasOwn(raw,'origen_coordenadas'))return {};
+ let sourcePointStatus:SourcePointStatus='not_provided';let sourcePoint:DelysoftSourcePoint|null=null;
+ const lat=raw.latitud,lng=raw.longitud;
+ if(!eligible)sourcePointStatus='excluded';
+ else if(lat==null&&lng==null)sourcePointStatus='not_provided';
+ else if(raw.direccion_entrega_dudosa!=null&&String(raw.direccion_entrega_dudosa).trim())sourcePointStatus='needs_confirmation';
+ else if(raw.origen_direccion_entrega==='ficha_cliente'||!raw.direccion_entrega||raw.origen_coordenadas!=='delysoft_web')sourcePointStatus='needs_confirmation';
+ else if(typeof lat!=='number'||typeof lng!=='number'||!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -35.1||lat> -34.5||lng< -56.6||lng> -55.7)sourcePointStatus='invalid';
+ else {sourcePoint={latitude:lat,longitude:lng,origin:'delysoft_web'};sourcePointStatus='available';}
+ return {sourcePoint,sourcePointStatus};
+}
+
 export type DelysoftMovement = { id: string; revision: number; total: number; creditNote: boolean; date: string | null };
 export type DelysoftDemoOrder = {
   id: string; number: number; revision: number; total: number; address: string;
   notes?: string | null;
   modality?: string | null;
   sourceCourierId?: number | null;
+  sourcePoint?:DelysoftSourcePoint|null; sourcePointStatus?:SourcePointStatus;
   customer: string | null; phone: string | null; cancelled: boolean; returned: boolean;
   creditNote: boolean; movements: DelysoftMovement[];
 };
@@ -71,7 +88,14 @@ export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): De
     const order = record(value);
     const movements = incluirMovimientos ? order.movimientos ?? [] : [];
     if (!Array.isArray(movements) || movements.length > 200) throw new Error("Delysoft devolvió movimientos no válidos.");
+    const address=text(order.direccion_entrega)??"Sin dirección";
+    const notes=typeof order.observaciones==="string"?order.observaciones.trim().slice(0,4000)||null:null;
+    const modality=typeof order.modalidad_entrega==="string"?order.modalidad_entrega.trim():null;
+    const marker=address.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+    const excludedChannel=order.origen_direccion_entrega==="pedidos_ya"||/\bCADETERIA[\s:–—-]+PYA\b|\bPEDIDOS[\s_-]*YA\b/.test(marker);
+    const sourceLocation=readDelysoftSourcePoint(order,modality==="envio"&&address!=="Sin dirección"&&!excludedChannel&&!isDelysoftPickup(address,modality,notes));
     return {
+      ...sourceLocation,
       id: String(integer(order.id, "pedido.id")), number: integer(order.numero, "pedido.numero"), revision: integer(order.revision, "pedido.revision"),
       total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
       ...(Object.hasOwn(order, "observaciones") ? { notes: typeof order.observaciones === "string" ? order.observaciones.trim().slice(0, 4000) || null : null } : {}),

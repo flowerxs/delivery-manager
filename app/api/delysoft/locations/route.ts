@@ -14,6 +14,7 @@ export async function POST(request:Request){
  if(process.env.NODE_ENV==="development"&&process.env.NEXT_PUBLIC_LOCAL_SANDBOX==="1")return Response.json({located:0,pending:0,hasMore:false,unresolvedNumbers:[],failed:0,sandbox:true},{headers});
  try{
   const budget=AbortSignal.timeout(45000);
-  return Response.json(await processDelysoftLocations(db,(name,args)=>callMisushiTool(name,args,budget),async(address,call)=>(await resolveRememberedDelysoftAddress(db,address,call)).point),{headers});
+  const support=await import("../../../../utils/delysoft-address-support");
+  return Response.json(await processDelysoftLocations(db,(name,args)=>callMisushiTool(name,args,budget),async(address,call)=>(await resolveRememberedDelysoftAddress(db,address,call,support?async(value,provider)=>support.locateSupportedAddress(value,provider,{signal:budget}):undefined)).point),{headers});
  }catch{console.warn("[delysoft-location] queue unavailable");return Response.json({error:"No se pudieron completar las ubicaciones. Los pedidos se conservan y se volverá a intentar."},{status:503,headers});}
 }

@@ -45,3 +45,8 @@ next-env.d.ts
 
 # Local development server logs
 .next-dev-local.*.log
+
+# Private offline street-catalog evaluation inputs and reports
+/.codex/catalog-*
+/.codex/official-street-source.bin
+/.codex/official-streets.txt

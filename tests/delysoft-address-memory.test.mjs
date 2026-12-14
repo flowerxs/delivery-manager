@@ -26,3 +26,9 @@ test('manual save learns only a same-door correction and sends original apartmen
  await saveVerifiedDelysoftAddress(db,'order',original,point,canonical);assert.equal(writes[0].name,'locate_delysoft_order_with_memory');assert.equal(writes[0].args.p_expected_address,original);assert.equal(writes[0].args.p_memory_key,addressMemoryKey(original));
  await saveVerifiedDelysoftAddress(db,'order',original,point,'Calle Correcta 124');assert.equal(writes[1].args.p_memory_key,null);
 });
+
+test('memory canonical and original attempts do not repeat an identical failed provider search',async()=>{
+ const searches=[];const call=async(name,args)=>{searches.push({name,args});return {sesion_id:'s',busqueda_id:'b',sugerencias:[]};};
+ const text='Gabriel Pereira 3121 /2';await resolveRememberedDelysoftAddress(database({canonical_query:'Gabriel Pereira 3121, Montevideo',door:'3121',conflicted:false}),text,call);
+ assert.equal(searches.length,1);
+});

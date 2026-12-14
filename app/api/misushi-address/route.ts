@@ -2,7 +2,7 @@ import {resolveRememberedDelysoftAddress,saveVerifiedDelysoftAddress} from "../.
 import { callMisushiTool } from "../../../utils/misushi-mcp";
 import { createClient } from "../../../utils/supabase/server";
 import { SUPABASE_JWKS } from "../../../utils/supabase/jwks";
-import { delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../../../utils/delysoft-address";
+import { delysoftAddressParts, locateDelysoftAddress } from "../../../utils/delysoft-address";
 
 export const maxDuration = 60;
 
@@ -86,11 +86,17 @@ export async function POST(request: Request) {
         if (name === "buscar_direccion_envios") search.current = result as SearchResult;
         return result;
       };
-      const remembered=orderContext?await resolveRememberedDelysoftAddress(supabase,query,call):null;
-      const point=remembered?remembered.point:await locateDelysoftAddress(query,call);
-      if (point) return Response.json({ resolved: true, address: query, ...point, quoteable: true }, { headers: { "Cache-Control": "no-store" } });
-      const result = search.current ?? await callMisushiTool<SearchResult>("buscar_direccion_envios", { local: LOCAL, direccion: delysoftAddressParts(query)?.query ?? query }, budget);
-      return Response.json({ resolved: false, quoteUnavailable, sessionId: result.sesion_id, searchId: result.busqueda_id, suggestions: result.sugerencias ?? [] }, { headers: { "Cache-Control": "no-store" } });
+      // Approved release: use the tested catalogue and IDE support in every deployment.
+      const support=await import("../../../utils/delysoft-address-support");
+      let supportTrace:import("../../../utils/delysoft-address-support").AddressSupportTrace|undefined;
+      const resolve:typeof locateDelysoftAddress=support?async(address,provider)=>{const result=await support.resolveSupportedAddress(address,provider,{signal:budget});supportTrace=result.trace;return result.point;}:locateDelysoftAddress;
+      const remembered=orderContext?await resolveRememberedDelysoftAddress(supabase,query,call,resolve):null;
+      const point=remembered?remembered.point:await resolve(query,call);
+      if (point) return Response.json({ resolved: true, address: query, ...point, quoteable: true, ...(supportTrace?{addressSupport:supportTrace}:{}) }, { headers: { "Cache-Control": "no-store" } });
+      const result = search.current ?? (supportTrace ? {sesion_id:"",busqueda_id:"",sugerencias:[]} : await callMisushiTool<SearchResult>("buscar_direccion_envios", { local: LOCAL, direccion: delysoftAddressParts(query)?.query ?? query }, budget));
+      const explanations:Record<string,string>={ambiguous_street:"Hay más de una calle posible. Confirmá el nombre completo o una esquina.",missing_exact_door:"No se encontró la puerta exacta. Se conservan el apartamento y el BIS del ticket.",outside_coverage:"Se encontró la dirección, pero Misushi no confirmó una zona y tarifa de envío.",provider_unavailable:"Misushi no respondió a la consulta. El pedido se conserva; podés reintentar.",ide_unavailable:"No se pudo completar la comprobación de IDE. El pedido se conserva.",providers_disagree:"Los servicios devuelven ubicaciones distintas. Confirmá la dirección antes de usarla.",ide_only_no_shipping_quote:"IDE encontró la puerta, pero falta que Misushi confirme ubicación, zona y tarifa.",unconfirmed_provider_detail:"El detalle del mapa no confirma la misma calle y puerta.",ide_not_exact:"IDE no pudo confirmar una puerta exacta para esa calle.",unconfirmed_street:"Hace falta confirmar el nombre de la calle.",invalid_address:"Revisá que estén la calle y el número de puerta.",approximate:"El mapa devolvió una ubicación aproximada; no se guardó."};
+      const resolutionMessage=supportTrace?explanations[supportTrace.reason]??"No se pudo confirmar una ubicación y tarifa seguras.":undefined;
+      return Response.json({ resolved: false, quoteUnavailable, ...(supportTrace?{addressSupport:supportTrace,resolutionMessage}:{}), sessionId: result.sesion_id, searchId: result.busqueda_id, suggestions: result.sugerencias ?? [] }, { headers: { "Cache-Control": "no-store" } });
     }
     if (body.action === "search") {
       const query = typeof body.query === "string" ? body.query.trim() : "";
@@ -141,7 +147,8 @@ export async function POST(request: Request) {
           { status: 422 },
         );
       }
-      if (typeof body.expectedQuery === "string" && (typeof address.label !== "string" || !sameDelysoftDoor(body.expectedQuery, address.label))) {
+      const sameDoor=(await import("../../../utils/delysoft-address-support")).sameSupportedDoor;
+      if (typeof body.expectedQuery === "string" && (typeof address.label !== "string" || !sameDoor(body.expectedQuery, address.label))) {
         return Response.json(
           { error: "El mapa devolvió otra calle o puerta. Revisá el ticket y escribí la dirección exacta antes de guardar." },
           { status: 422 },

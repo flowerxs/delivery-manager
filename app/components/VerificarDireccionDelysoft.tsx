@@ -13,6 +13,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
   const [search, setSearch] = useState<{ sessionId: string; searchId: string; suggestions: Suggestion[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [canRetry, setCanRetry] = useState(false);
   useEffect(() => {
@@ -24,7 +25,7 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
           const { data: { session } } = await createClient().auth.getSession();
           if (!session) throw new Error("Volvé a iniciar sesión.");
           if (controller.signal.aborted) return;
-          setSearch(null); setError(""); setCanRetry(false);
+          setSearch(null); setError(""); setCanRetry(false); setSearching(true);
           const revisandoTicket = query.trim() === originalQuery && Boolean(delysoftAddressParts(address));
           const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({
             action: revisandoTicket ? "resolve" : "search",
@@ -45,9 +46,10 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
           }
           setSearch(result);
           setCanRetry(result.quoteUnavailable === true);
-          setError(result.quoteUnavailable ? "Se encontró una sugerencia para la puerta. La cobertura y la tarifa siguen pendientes." :
-            result.suggestions?.length ? "" : "Probá con la calle y el número de puerta.");
+          setError(result.resolutionMessage ?? (result.quoteUnavailable ? "Se encontró una sugerencia para la puerta. La cobertura y la tarifa siguen pendientes." :
+            result.suggestions?.length ? "" : "Probá con la calle y el número de puerta."));
         } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "No se pudo buscar."); }
+        finally { if(!controller.signal.aborted)setSearching(false); }
       })();
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -81,14 +83,14 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
   return <>
     <button type="button" onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
     {open && <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby={`locate-${id}`} className="max-h-[85svh] w-full max-w-lg overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
-      <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
+      <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => {setOpen(false);setSearching(false);}} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
       <p className="my-3 break-words text-sm">Ticket: {address}</p>
-      <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
+      <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); setSearching(false); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
       <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan. Las correcciones verificadas de calle y puerta se recordarán para próximos pedidos.</p>
       {(changedBis || noMatchingBis) && <p role="status" className="mt-3">
         {changedBis ? "Conservá el número bis de la comanda." : "El mapa no ofrece una coincidencia para esta puerta bis."} Si el mostrador confirma la dirección, usá Preparar manualmente en Inicio.
       </p>}
-      {busy && <p role="status" className="mt-3">Verificando ubicación y tarifa…</p>}
+      {(busy || searching) && <p role="status" className="mt-3">Buscando la puerta y verificando el envío…</p>}
       {error && <div className="mt-3">
         <p role="alert">{error}</p>
         {canRetry && <button type="button" disabled={busy} className="mt-2 min-h-11 rounded-lg border px-3 font-semibold"

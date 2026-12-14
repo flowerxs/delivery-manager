@@ -1,8 +1,8 @@
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Quote = { direccion?: { label?: string; latitude?: number; longitude?: number; approximate?: boolean; quoteable?: boolean; zone?: { id: string; name: string; fee: number } | null } };
-const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "bulevar", "boulevard", "bv", "bvar", "bvr", "blvr",
+const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "blv", "blvd", "bulevar", "boulevard", "bv", "bvar", "bvr", "blvr",
   "doctor", "doctora", "dr", "dra", "general", "gral", "coronel", "cnel", "camino", "cno", "pasaje", "pje", "rambla", "rbla",
-  "agrimensor", "agrim", "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
+  "monseñor", "monsenor", "mons", "profesor", "prof", "mariscal", "mcal", "plaza", "pl", "pza", "agrimensor", "agrim", "agr", "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
 // Whole-street aliases from the Misushi guide and verified provider matches. Never replace name substrings.
 const STREET_ALIASES: Record<string, string> = {
   "pedro berro": "Pedro F. Berro",
@@ -55,7 +55,17 @@ function street(value: string) {
   // Verified ticket shorthand for the same Montevideo street, not a general surname/fuzzy match.
   return normalized === "pouey" ? "enrique pouey" : normalized;
 }
+/** Remove only a recognized provider decoration, never a second possible street or door. */
+export function cleanProviderAddressLabel(value: string) {
+  const chunks=value.split(',').map(chunk=>chunk.trim());
+  const prefix=chunks[0]??'';
+  const decorated=/^(?:[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}|(?:Edificio|Hotel|Torre) [\p{L} .'-]+)$/iu.test(prefix);
+  if(!decorated||chunks.length<2)return value;
+  if(chunks.slice(2).some(chunk=>! /^(?:\d{5}\s+)?Montevideo$|^Departamento de Montevideo$|^Montevideo Department$|^Uruguay$/i.test(chunk)))return value;
+  return chunks.slice(1).join(', ');
+}
 export function delysoftAddressParts(value: string, permitirNumeroSobrante = true) {
+  if(!permitirNumeroSobrante)value=cleanProviderAddressLabel(value);
   const cleaned = value.replace(/^\s*\[entrega\]\s*/i, "").replace(/\s+/g, " ").trim();
   if (/\bs\s*\/\s*n\b|\bsin\s+(?:n[uú]mero|puerta|numeraci[oó]n)\b/i.test(cleaned)) return null;
   for (const match of cleaned.matchAll(/\d{1,5}(?!\d)/g)) {
@@ -63,6 +73,7 @@ export function delysoftAddressParts(value: string, permitirNumeroSobrante = tru
     if (index && /\d/.test(cleaned[index - 1])) continue;
     const originalStreet = cleaned.slice(0, index).replace(/(?:^|\s)(?:n(?:ro|[uú]m(?:ero)?)?\.?|n[º°])\s*$/i, "").trim();
     if (originalStreet.includes("/") || /(?:^|\s)(?:apartamentos?|apartment|apart|departamento|depto|dpto|dto|unidad|unit|aptos?|apt|ap|piso)\.?\s*[:#º°-]?\s*[a-z]?$/i.test(originalStreet)) return null;
+    if(!permitirNumeroSobrante && originalStreet.endsWith(",") && /^\d{5}\s+Montevideo\b/i.test(cleaned.slice(index)))return null;
     const normalizedStreet = street(originalStreet);
     // Numeric street names such as 18 de Julio and Calle 12 remain street names.
     if (!normalizedStreet) continue;

@@ -15,7 +15,7 @@ export function addressMemoryRecord(original:string,canonical:string|null){
  return {key:addressMemoryKey(original)!,canonicalKey:addressMemoryKey(target.query)!,query:target.query,door:source.number};
 }
 /** Memory stores a verified search, never coordinates or fees. Every use gets a fresh quote. */
-export async function resolveRememberedDelysoftAddress(db:SupabaseClient,address:string,call:Call){
+export async function resolveRememberedDelysoftAddress(db:SupabaseClient,address:string,call:Call,resolve:typeof locateDelysoftAddress=locateDelysoftAddress){
  const original=delysoftAddressParts(address);const key=addressMemoryKey(address);
  let canonical:string|null=null;
  if(key){
@@ -26,16 +26,19 @@ export async function resolveRememberedDelysoftAddress(db:SupabaseClient,address
   }catch{console.warn("[address-memory] read unavailable");}
  }
  let confirmedQuery:string|null=null;
+ const pending=new Map<string,Promise<unknown>>();
  const observed:Call=async(name,args)=>{
-  const result=await call(name,args);
+  const lookupKey=name+JSON.stringify(args);
+  if(!pending.has(lookupKey))pending.set(lookupKey,call(name,args));
+  const result=await pending.get(lookupKey)!;
   if(name==="cotizar_direccion_envios"){
    const label=(result as {direccion?:{label?:unknown}})?.direccion?.label;
    confirmedQuery=typeof label==="string"?delysoftAddressParts(label,false)?.query??null:null;
   }
   return result;
  };
- if(canonical){const point=await locateDelysoftAddress(canonical,observed);if(point)return {point,canonicalQuery:confirmedQuery,memoryUsed:true};}
- const point=await locateDelysoftAddress(address,observed);
+ if(canonical){const point=await resolve(canonical,observed);if(point)return {point,canonicalQuery:confirmedQuery,memoryUsed:true};}
+ const point=await resolve(address,observed);
  return {point,canonicalQuery:point?confirmedQuery:null,memoryUsed:false};
 }
 /** One transaction saves the guarded location and learns only same-door manual confirmations. */
