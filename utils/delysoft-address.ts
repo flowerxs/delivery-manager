@@ -21,6 +21,11 @@ const STREET_ALIASES: Record<string, string> = {
   "bvar artigas": "Bulevar General Artigas", "bulevar artigas": "Bulevar General Artigas",
   "av italia": "Avenida Italia", "av rivera": "Avenida General Fructuoso Rivera",
   "av brasil": "Avenida Brasil", "av millan": "Avenida Millán", "av agraciada": "Avenida Agraciada",
+  "francisco ros": "Agrimensor Francisco Ros",
+  "francisco ross": "Agrimensor Francisco Ros",
+  "agrim francisco ros": "Agrimensor Francisco Ros",
+  "agrim francisco ross": "Agrimensor Francisco Ros",
+  "agrimensor francisco ross": "Agrimensor Francisco Ros",
   "av garzon": "Avenida Eugenio Garzón", "echeverrianza": "Echevarriarza",
 };
 function aliasStreet(value: string) {
