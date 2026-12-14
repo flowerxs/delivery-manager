@@ -2,9 +2,10 @@ type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Quote = { direccion?: { label?: string; latitude?: number; longitude?: number; approximate?: boolean; quoteable?: boolean; zone?: { id: string; name: string; fee: number } | null } };
 const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "bulevar", "boulevard", "bv", "bvar", "bvr", "blvr",
   "doctor", "doctora", "dr", "dra", "general", "gral", "coronel", "cnel", "camino", "cno", "pasaje", "pje", "rambla", "rbla",
-  "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
+  "agrimensor", "agrim", "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
 // Whole-street aliases from the Misushi guide and verified provider matches. Never replace name substrings.
 const STREET_ALIASES: Record<string, string> = {
+  "pedro berro": "Pedro F. Berro",
   // Explicit equivalence checked against the precise Misushi result; do not skip arbitrary middle names.
   "francisco vidal": "Francisco A. Vidal",
   "calle francisco vidal": "Francisco A. Vidal",
@@ -28,6 +29,11 @@ const STREET_ALIASES: Record<string, string> = {
   "bvar artigas": "Bulevar General Artigas", "bulevar artigas": "Bulevar General Artigas",
   "av italia": "Avenida Italia", "av rivera": "Avenida General Fructuoso Rivera",
   "av brasil": "Avenida Brasil", "av millan": "Avenida Millán", "av agraciada": "Avenida Agraciada",
+  "francisco ros": "Agrimensor Francisco Ros",
+  "francisco ross": "Agrimensor Francisco Ros",
+  "agrim francisco ros": "Agrimensor Francisco Ros",
+  "agrim francisco ross": "Agrimensor Francisco Ros",
+  "agrimensor francisco ross": "Agrimensor Francisco Ros",
   "av garzon": "Avenida Eugenio Garzón", "echeverrianza": "Echevarriarza",
 };
 function aliasStreet(value: string) {
@@ -80,7 +86,14 @@ export function delysoftAddressParts(value: string, permitirNumeroSobrante = tru
 
 /** One bounded typing error in a long word; numbers can never be corrected this way. */
 function oneEditApart(a: string, b: string) {
-  if (Math.min(a.length, b.length) < 5 || /\d/.test(a + b) || Math.abs(a.length - b.length) > 1) return false;
+  if (/\d/.test(a + b) || Math.abs(a.length - b.length) > 1) return false;
+  if (Math.min(a.length, b.length) < 5) {
+    if (Math.min(a.length, b.length) < 3 || a.length === b.length) return false;
+    const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+    // Accept a repeated letter in a short word only with another exact street token.
+    return [...longer].some((letter, index) => letter === longer[index + 1]
+      && longer.slice(0, index) + longer.slice(index + 1) === shorter);
+  }
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
   if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1)
@@ -144,7 +157,7 @@ async function locateDelysoftQuery(expected: NonNullable<ReturnType<typeof delys
   if (!matching.length && /^[a-z]+$/.test(expected.street)) {
     const near = candidates.filter((item) => {
       const name = delysoftAddressParts(item.label, false)!.street;
-      return /^[a-z]+$/.test(name) && oneEditApart(expected.street, name);
+      return name.length >= 5 && expected.street.length >= 5 && /^[a-z]+$/.test(name) && oneEditApart(expected.street, name);
     });
     if (near.length === 1) matching = near;
   }

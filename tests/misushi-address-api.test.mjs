@@ -72,3 +72,24 @@ test("couriers, a changed ticket or an already assigned order cannot persist cor
 test("the personal supervision account cannot call operational address lookups or writes",async()=>{
  const a=api({role:"supervisor"});for(const action of ["resolve","search","quote"]){const result=await a.post({action,query:"Gabriel Pereira 3121",sessionId:"s",searchId:"b",placeId:"p"});assert.equal(result.status,403);}assert.equal(a.calls.length,0);assert.equal(a.writes.length,0);
 });
+
+test("a coverage outage preserves the address suggestions without saving a quote", async () => {
+  const a = api({ quoteUnavailable: true });
+  const response = await a.post({ action: "resolve", query: "Gabriel Pereira 3121" });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.resolved, false);
+  assert.equal(result.quoteUnavailable, true);
+  assert.equal(result.suggestions[0].label, "Gabriel Pereira 3121");
+  assert.equal(a.writes.length, 0);
+});
+
+test("manual verification cannot remove bis from the recorded door", async () => {
+  const original = "Gabriel Pereira 3121 bis /805";
+  const a = api({ orderAddress: original });
+  const response = await a.post({ action: "quote", orderId, expectedAddress: original, expectedQuery: "Gabriel Pereira 3121", sessionId: "s", searchId: "b", placeId: "p" });
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).error, /Conservá el número bis/);
+  assert.equal(a.calls.length, 0);
+  assert.equal(a.writes.length, 0);
+});
