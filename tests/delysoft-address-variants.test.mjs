@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { delysoftAddressParts, locateDelysoftAddress } from "../utils/delysoft-address.ts";
+import { delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../utils/delysoft-address.ts";
 
 const point = { latitude: -34.91, longitude: -56.16, approximate: false, quoteable: true, zone: { id: "z", name: "Test", fee: 95 } };
 const misushiAliases = [
@@ -196,4 +196,25 @@ test("21 de Septiembre and 21 de Setiembre identify the same street and preserve
   assert.equal(await locateDelysoftAddress(spelling+' 3015 bis /805',service(['21 de Setiembre 3015']).call),null);
  }
  assert.equal(delysoftAddressParts('Otra Septiembre 3015').query,'Otra Septiembre 3015, Montevideo');
+});
+
+test('verified Carlos Maggiolo shorthand matches official middle-name abbreviation while retaining door, apartment and BIS protections',async()=>{
+ const official='Ing. Carlos Ma. Maggiolo 605, 11300 Montevideo, Departamento de Montevideo, Uruguay';
+ for(const ticket of ['carlos Maggiolo 605, Montevideo','Ing Carlos Maggiolo 605 / 102','Ingeniero Carlos Maggiolo 605 apt102']){
+  assert.equal(delysoftAddressParts(ticket)?.query,'Ingeniero Carlos Ma. Maggiolo 605, Montevideo');assert.equal(sameDelysoftDoor(ticket,official),true);
+  const mock=service(['Ingeniero Carlos Ma. Maggiolo 605'],{...point,label:official});assert.ok(await locateDelysoftAddress(ticket,mock.call));
+  for(const wrong of ['Ingeniero Carlos Ma. Maggiolo 606','Ingeniero Carlos Ma. Maggiolo 605 bis','Carlos Maeso 605','Juan Ma. Maggiolo 605'])assert.equal(sameDelysoftDoor(ticket,wrong),false,wrong);
+ }
+ assert.equal(sameDelysoftDoor('Carlos Maggiolo 605 bis',official),false);
+ assert.equal(sameDelysoftDoor('Juan Gomez 605','Juan Carlos Gomez 605'),false,'never drop arbitrary middle names globally');
+ assert.equal(await locateDelysoftAddress('Carlos Maggiolo 605',service([official],{...point,label:official,approximate:true}).call),null);
+ assert.equal(await locateDelysoftAddress('Carlos Maggiolo 605',service([official],{...point,label:official,zone:null}).call),null);
+});
+
+test('verified Francisco Vidal and Montecaseros variants normalize without fuzzy middle-name guessing or changing doors',async()=>{
+ for(const [ticket,official]of [['Francisco Vidal 759 /403','Francisco A. Vidal 759'],['Calle Francisco Vidal 759 apt403','Francisco A. Vidal 759'],['Montecaseros 2591','Monte Caseros 2591'],['Calle Montecaseros 2591','Monte Caseros 2591']]){
+  assert.equal(sameDelysoftDoor(ticket,official),true);assert.ok(await locateDelysoftAddress(ticket,service([official],{...point,label:official}).call));assert.equal(sameDelysoftDoor(ticket,official+' bis'),false);
+ }
+ assert.equal(sameDelysoftDoor('Francisco Vidal 759','Francisco C. Vidal 759'),false);
+ assert.equal(sameDelysoftDoor('Montecaseros 2591','Monte Caseros 2592'),false);
 });

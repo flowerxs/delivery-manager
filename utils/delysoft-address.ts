@@ -3,8 +3,16 @@ type Quote = { direccion?: { label?: string; latitude?: number; longitude?: numb
 const PREFIXES = new Set(["calle", "c", "avenida", "av", "avda", "avd", "ave", "bulevar", "boulevard", "bv", "bvar", "bvr", "blvr",
   "doctor", "doctora", "dr", "dra", "general", "gral", "coronel", "cnel", "camino", "cno", "pasaje", "pje", "rambla", "rbla",
   "ingeniero", "ing", "arquitecto", "arq", "presidente", "pte", "pdte", "pres", "capitan", "cap", "teniente", "tte", "brigadier", "brig"]);
-// Whole-street aliases from the Misushi guide. Never replace substrings of names.
+// Whole-street aliases from the Misushi guide and verified provider matches. Never replace name substrings.
 const STREET_ALIASES: Record<string, string> = {
+  // Explicit equivalence checked against the precise Misushi result; do not skip arbitrary middle names.
+  "francisco vidal": "Francisco A. Vidal",
+  "calle francisco vidal": "Francisco A. Vidal",
+  "montecaseros": "Monte Caseros",
+  "calle montecaseros": "Monte Caseros",
+  "carlos maggiolo": "Ingeniero Carlos Ma. Maggiolo",
+  "ing carlos maggiolo": "Ingeniero Carlos Ma. Maggiolo",
+  "ingeniero carlos maggiolo": "Ingeniero Carlos Ma. Maggiolo",
   "21 de septiembre": "21 de Setiembre", "21 septiembre": "21 de Setiembre",
   "21 de setiembre": "21 de Setiembre", "21 setiembre": "21 de Setiembre",
   "rambla ghandi": "Rambla Gandhi", "rbla ghandi": "Rambla Gandhi",
