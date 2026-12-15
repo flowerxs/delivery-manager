@@ -690,3 +690,13 @@ html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
 @media(max-width:600px) { .address-diagnostic-grid { grid-template-columns:minmax(0,1fr);gap:10px; } }
 .address-diagnostics>summary::after,.address-diagnostic-attempt>summary::after { content:'+';margin-left:auto;font-size:18px;line-height:1; }
 .address-diagnostics[open]>summary::after,.address-diagnostic-attempt[open]>summary::after { content:'−'; }
+
+/* Separate service order options from ready and drag targets. */
+.service-order-menu-trigger { flex: 0 0 44px; min-width: 44px; min-height: 44px; border: 1px solid var(--ronda-border, #D6C6D8); border-radius: 12px; font-size: 24px; line-height: 1; background: var(--background, #FAF7F1); color: var(--foreground, #3A0F3D); cursor: pointer; }
+.service-order-menu-trigger:disabled { opacity: .45; cursor: default; }
+.service-order-result { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.service-order-result > .dispatch-order-option { flex: 1; min-width: 0; }
+.service-mode.is-active .kitchen-order-card { position: relative; }
+.service-mode.is-active .kitchen-card-options { position: absolute; right: 6px; top: 6px; }
+.service-mode.is-active .kitchen-order-info > strong { padding-right: 48px; min-height: 44px; display: block; }
+.service-mode.is-active .dispatch-selected-orders .service-order-menu-trigger { width: 44px; min-width: 44px; height: 44px; }

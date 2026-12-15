@@ -3,6 +3,7 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import MapaInteractivo, { type PuntoMapa } from "./MapaInteractivo";
+import GestionarPedido from "./GestionarPedido";
 import DispatchIcon from "./DispatchIcon";
 import AsignarConPago from "./AsignarConPago";
 import { inferredPayments, paymentPayload, type PaymentMethod } from "../../utils/order-payments";
@@ -21,7 +22,7 @@ const COLOR_EN_COCINA = "#667085";
 const COLOR_LISTO = "#75429D";
 type Confirmacion = { courierId: string; ids: string[]; warning: boolean };
 
-export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina, vistaServicio = false }: {
+export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, cadetes, propuestas = SIN_PROPUESTAS, onAsignado, pedidoEnfocado = null, enfoqueVersion = 0, onCerrarEnfoque, onCalcular, calculando = false, planCalculado = false, errorCalculo = "", sinUbicacion = 0, planDesactualizado = false, panelCocina, vistaServicio = false, opcionesPedidos = false }: {
   pedidos: Pedido[]; pedidosEnCocina?: Pedido[]; cadetes: Cadete[]; propuestas?: PropuestaMapa[]; onAsignado: () => Promise<unknown>;
   pedidoEnfocado?: Pedido | null; enfoqueVersion?: number; onCerrarEnfoque?: () => void;
   onCalcular?: () => void; calculando?: boolean; planCalculado?: boolean; errorCalculo?: string;
@@ -29,6 +30,7 @@ export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, c
   planDesactualizado?: boolean;
   panelCocina?: ReactNode;
   vistaServicio?: boolean;
+  opcionesPedidos?: boolean;
 }) {
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [pedidoManualId, setPedidoManualId] = useState<string | null>(null);
@@ -174,7 +176,7 @@ export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, c
         {sinUbicacion > 0 && <p role="status" className="dispatch-warning m-3">{sinUbicacion} pedidos quedan en espera sin ubicación. Revisá sus direcciones en Pedidos.</p>}
         <div id={listaId} hidden={!mostrarLista} className="dispatch-order-results">
           {!visibles.length && <p className="dispatch-empty-search">{pedidos.length ? "No hay coincidencias." : "Todavía no hay pedidos listos."}</p>}
-          {visibles.map((p) => <button key={p.id} type="button" disabled={ocupado} aria-pressed={ids.includes(p.id)} onClick={() => alternar(p.id)} className={`dispatch-order-option ${ids.includes(p.id) ? "is-selected" : ""}`}><strong style={{ borderLeft: `5px solid ${gruposPorPedido.get(p.id)?.color ?? COLOR_LISTO}`, paddingLeft: 7 }}>#{String(p.order_number).padStart(3, "0")}</strong><span><b>{p.customer_name}</b><small>{gruposPorPedido.get(p.id)?.label ?? (planCalculado ? "En espera" : "Sin grupo")} · {p.delivery_address}</small>{(!Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)) && <small>Sin punto en mapa</small>}</span><DispatchIcon name={ids.includes(p.id) ? "check" : "order"} /></button>)}
+          {visibles.map((p) => <div key={p.id} className="service-order-result"><button type="button" disabled={ocupado} aria-pressed={ids.includes(p.id)} onClick={() => alternar(p.id)} className={`dispatch-order-option ${ids.includes(p.id) ? "is-selected" : ""}`}><strong style={{ borderLeft: `5px solid ${gruposPorPedido.get(p.id)?.color ?? COLOR_LISTO}`, paddingLeft: 7 }}>#{String(p.order_number).padStart(3, "0")}</strong><span><b>{p.customer_name}</b><small>{gruposPorPedido.get(p.id)?.label ?? (planCalculado ? "En espera" : "Sin grupo")} · {p.delivery_address}</small>{(!Number.isFinite(p.delivery_latitude) || !Number.isFinite(p.delivery_longitude)) && <small>Sin punto en mapa</small>}</span><DispatchIcon name={ids.includes(p.id) ? "check" : "order"} /></button>{opcionesPedidos && <GestionarPedido compacto id={p.id} numero={String(p.order_number)} retira={false} eliminado={false} bloqueado={ocupado || Boolean(arrastre)} />}</div>)}
         </div>
         {pedidoEnfocado && <div className="dispatch-focused-order" role="status"><span><strong>Pedido #{pedidoEnfocado.order_number}</strong> · {pedidosPorId.has(pedidoEnfocado.id) ? "Listo para salir" : "En cocina · solo consulta"}</span><button type="button" onClick={onCerrarEnfoque} aria-label="Dejar de destacar el pedido"><DispatchIcon name="close" /></button></div>}
         <div className="dispatch-map-frame" data-kitchen-map-drop>
@@ -184,7 +186,7 @@ export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, c
       </div>
       <div className="dispatch-dock">
         <div className="dispatch-selection-title"><h3><DispatchIcon name="order" />Tu vuelta <span className="dispatch-count">{ids.length}</span></h3>{ids.length > 0 && <button type="button" disabled={ocupado} onClick={() => { setSeleccion([]); setAviso(null); }} className="dispatch-clear">Vaciar</button>}</div>
-        {!ids.length ? <div className="dispatch-selection-empty"><DispatchIcon name="order" /><span>{pedidos.length ? "Elegí pedidos en el mapa" : "Esperando pedidos listos"}</span></div> : <ol className="dispatch-selected-orders" aria-label="Orden de entrega">{elegidos.map((p, i) => <li key={p.id}><span className="dispatch-stop">{i + 1}</span><div><strong>#{String(p.order_number).padStart(3, "0")} <span>{p.customer_name}</span></strong><small title={p.delivery_address}>{p.delivery_address}</small></div><button type="button" disabled={ocupado} onClick={() => alternar(p.id)} aria-label={`Quitar pedido ${p.order_number}`}><DispatchIcon name="close" /></button></li>)}</ol>}
+        {!ids.length ? <div className="dispatch-selection-empty"><DispatchIcon name="order" /><span>{pedidos.length ? "Elegí pedidos en el mapa" : "Esperando pedidos listos"}</span></div> : <ol className="dispatch-selected-orders" aria-label="Orden de entrega">{elegidos.map((p, i) => <li key={p.id}><span className="dispatch-stop">{i + 1}</span><div><strong>#{String(p.order_number).padStart(3, "0")} <span>{p.customer_name}</span></strong><small title={p.delivery_address}>{p.delivery_address}</small></div>{opcionesPedidos && <GestionarPedido compacto id={p.id} numero={String(p.order_number)} retira={false} eliminado={false} bloqueado={ocupado || Boolean(arrastre)} />}<button type="button" disabled={ocupado} onClick={() => alternar(p.id)} aria-label={`Quitar pedido ${p.order_number}`}><DispatchIcon name="close" /></button></li>)}</ol>}
         <fieldset disabled={ocupado} className="dispatch-couriers"><legend><DispatchIcon name="rider" />Elegí cadete <span className="dispatch-count">{cadetes.length}</span></legend>
           {!cadetes.length ? <div className="dispatch-no-couriers"><DispatchIcon name="rider" /><span>No hay cadetes libres</span><Link href="/cadetes">Ver cadetes <DispatchIcon name="arrow" /></Link></div> : <div className="dispatch-courier-list">{cadetes.map((c) => {
             const nombre = c.full_name || "Cadete";

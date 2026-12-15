@@ -6,6 +6,8 @@ import { attachOrderDrag, type DragPhase } from "../../utils/map-order-drag";
 import { markKitchenOrderReady } from "../../utils/kitchen-order";
 import { createClient } from "../../utils/supabase/client";
 
+import GestionarPedido from "./GestionarPedido";
+
 export type PedidoCocinaMapa = {
   id: string; order_number: number; customer_name: string; delivery_address: string;
   delivery_latitude: number | null; delivery_longitude: number | null;
@@ -98,6 +100,7 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
         </span>;
         return <li key={p.id} className={`kitchen-order-card kitchen-order-card-actionable ${sugerencia ? "is-recommended" : ""}`}>
           <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)}>{datos}{!ubicado && <small className="block">Ubicación pendiente</small>}</TarjetaLista>
+          {servicio && <div className="kitchen-card-options"><GestionarPedido compacto id={p.id} numero={String(p.order_number)} retira={false} eliminado={false} bloqueado={Boolean(guardando) || Boolean(arrastre)} /></div>}
           {!servicio && guardando === p.id && <span role="status" className="kitchen-message">Marcando listo…</span>}
         </li>;
       })}</ul>
