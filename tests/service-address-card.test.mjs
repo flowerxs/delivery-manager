@@ -8,3 +8,15 @@ test('service card exposes verification between order identity and address witho
  assert.match(html,/<dialog[^>]*class="service-address-dialog/);assert.match(html,/aria-label="Marcar listo el pedido 11/);
  let depth=0;for(const tag of html.matchAll(/<\/?button\b[^>]*>/g)){depth+=tag[0].startsWith('</')?-1:1;assert.ok(depth>=0&&depth<=1,'buttons must be independent controls');}assert.equal(depth,0);
 });
+
+test('a located service order hides verification while retaining its address, ready action and order options',()=>{
+ const order={id:'located-order',order_number:12,customer_name:'Cliente de prueba',delivery_address:'Dirección de prueba 456',delivery_latitude:-34.91,delivery_longitude:-56.16};
+ const html=renderToStaticMarkup(React.createElement(Cocina,{servicio:true,pedidos:[order],sugerencias:[],calculando:false,errorCalculo:'',onCalcular(){},onListo:async()=>{}}));
+ assert.doesNotMatch(html,/Verificar dirección/);assert.match(html,/Dirección de prueba 456/);assert.match(html,/Marcar listo el pedido 12/);assert.match(html,/Opciones del pedido 12/);assert.match(html,/kitchen-service-card is-located/);
+});
+test('verification remains visible if either map coordinate is missing',()=>{
+ for(const [latitude,longitude]of [[null,-56.16],[-34.91,null]]){
+ const order={id:'incomplete',order_number:13,customer_name:'Cliente',delivery_address:'Dirección de prueba 789',delivery_latitude:latitude,delivery_longitude:longitude};
+ const html=renderToStaticMarkup(React.createElement(Cocina,{servicio:true,pedidos:[order],sugerencias:[],calculando:false,errorCalculo:'',onCalcular(){},onListo:async()=>{}}));assert.match(html,/Verificar dirección del pedido 13/);
+ }
+});

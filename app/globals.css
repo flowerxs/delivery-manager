@@ -729,3 +729,5 @@ html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
 .cashbox-dialog > div { display: flex; gap: 8px; }
 .cashbox-dialog button:last-child { background: #FF8F7A; color: #3A0F3D; }
 .cashbox-dialog button:disabled { opacity: .5; cursor: default; }
+
+.service-mode.is-active .kitchen-order-card.kitchen-service-card.is-located { grid-template-rows: 24px minmax(24px,1fr) 44px; }
