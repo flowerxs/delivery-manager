@@ -1,4 +1,6 @@
+import type {CashboxStatus} from "./delysoft-cashbox";
 export type DelysoftStatus = {
+  cashbox?:CashboxStatus;
   enabled?: boolean; paused?: boolean; code?: string; message?: string; error?: string;
   capturedAt?: string; sourceReadAt?: string; lastSuccessAt?: string; version?: string; dataVersion?: string; idle?: boolean; unchanged?: boolean;
   imported?: number; updated?: number; excluded?: number; located?: number;
@@ -32,6 +34,7 @@ export function startDelysoftReceiver(options: Options) {
   let lastVersion: string | undefined;
   let lastDataVersion: string | undefined;
   let firstSuccess = true;
+  let lastCashboxSignature:string|undefined;
 
   async function receive(force: boolean) {
     const session = await options.getSession();
@@ -58,9 +61,11 @@ export function startDelysoftReceiver(options: Options) {
     enabled = result.enabled === true;
     options.status(previous => ({ ...previous, ...result, code: undefined, error: undefined, paused: false, lastSuccessAt: enabled ? result.sourceReadAt ?? previous.lastSuccessAt : undefined }));
     if (enabled) {
-      const changed = firstSuccess || (result.version !== undefined && result.version !== lastVersion)
+      const cashboxSignature=result.cashbox?JSON.stringify([result.cashbox.state,result.cashbox.turn,result.cashbox.blocked,result.cashbox.eventId,result.cashbox.eventStatus,result.cashbox.summary?.token]):undefined;
+      const changed = (cashboxSignature!==undefined&&cashboxSignature!==lastCashboxSignature)||firstSuccess || (result.version !== undefined && result.version !== lastVersion)
         || (result.dataVersion !== undefined && result.dataVersion !== lastDataVersion)
         || [result.imported, result.updated, result.excluded, result.located].some(n => typeof n === "number" && n > 0);
+      lastCashboxSignature=cashboxSignature??lastCashboxSignature;
       lastVersion = result.version ?? lastVersion;
       lastDataVersion = result.dataVersion ?? lastDataVersion;
       firstSuccess = false;

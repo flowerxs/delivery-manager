@@ -1,3 +1,4 @@
+import {parseDelysoftCashbox} from "../utils/delysoft-cashbox.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { withDelysoftNumbers } from "../utils/order-numbers.ts";
 
 const code = ts.transpileModule(await readFile(new URL("../utils/delysoft-live.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const exports = {};
-new Function("require", "exports", code)(() => ({ isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo }), exports);
+new Function("require", "exports", code)(() => ({ parseDelysoftCashbox,isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo }), exports);
 const { isPedidosYa, isNonDelivery, montevideoDate, readDelysoftLive } = exports;
 const fixture = JSON.parse(await readFile(new URL("./fixtures/delysoft-demo.json", import.meta.url), "utf8"));
 function page() { const p = structuredClone(fixture); p.modo = "vivo"; p.capturado_en = "2026-12-04T15:00:00Z"; p.pedidos[0].fecha_local = "2026-12-04T11:37:00.000"; return p; }
@@ -204,3 +205,12 @@ test('explicit prior non-credit movement IDs survive live parsing without trusti
  const p=page();Object.assign(p.pedidos[0],{id:23456,movimientos:[]});
  const result=await readDelysoftLive(async()=>p,"2026-12-04");assert.deepEqual(result.orders[0].previousSourceIds,[]);
  });
+
+test('cashbox changes are retained on an unchanged order response even with an old order capture',async()=>{
+ const p=page();p.caja={estado:'cerrada',turno:null};p.estado='sin_cambios';p.pedidos=[];
+ const result=await readDelysoftLive(async()=>p,'2026-12-04',p.version);assert.deepEqual(result.cashbox,{state:'cerrada',turn:null});assert.equal(result.orders.length,0);
+});
+test('a cashbox disagreement across pages cannot trigger a closure from a partial snapshot',async()=>{
+ const a=page(),b=page();a.caja={estado:'abierta',turno:'mediodia'};b.caja={estado:'cerrada',turno:null};a.siguiente_cursor=a.version+':1';let calls=0;
+ await assert.rejects(readDelysoftLive(async()=>++calls%2?a:b,'2026-12-04'),/cambió/);
+});

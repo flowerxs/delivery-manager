@@ -1,7 +1,8 @@
+import {parseDelysoftCashbox,type DelysoftCashbox} from "./delysoft-cashbox";
 import { isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
 
 export type LiveOrder = DelysoftDemoOrder & { date: string; previousSourceIds?: string[] };
-export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number };
+export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number; cashbox?: DelysoftCashbox };
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
 class SnapshotChanged extends Error {
@@ -56,6 +57,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
   const orders = new Map<string, LiveOrder>();
   const cutoff = closedAt ? Date.parse(closedAt) : Number.NEGATIVE_INFINITY;
   let invalidOrderNumbers = 0;
+  let cashbox:DelysoftCashbox|undefined;
   const cursors = new Set<string>();
   let cursor: string | null = null, version = "", capturedAt = "";
   for (let count = 0; count < 20; count++) {
@@ -66,6 +68,9 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
     });
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Lectura de Delysoft no válida.");
     const raw = value as Record<string, unknown>;
+    const box=parseDelysoftCashbox(raw.caja);
+    if(!cursor)cashbox=box;
+    else if(box&&cashbox&&JSON.stringify(box)!==JSON.stringify(cashbox))throw new SnapshotChanged();
     if (!["disponible", "sin_cambios"].includes(String(raw.estado))) {
       if (cursor) throw new SnapshotChanged();
       throw new ReadingUnavailable();
@@ -87,7 +92,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
     version = page.version; capturedAt = page.capturedAt;
     if (page.unchanged) {
       if (cursor || !since || page.version !== since || page.nextCursor || page.orders.length) throw new Error("Delysoft devolvió una respuesta sin cambios no válida.");
-      return { version, capturedAt, orders: [] };
+      return { version, capturedAt, orders: [], ...(cashbox?{cashbox}:{}) };
     }
     const validOrders = originals as Record<string, unknown>[];
     for (const [i, order] of page.orders.entries()) {
@@ -98,7 +103,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
       if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date, previousSourceIds: previousSourceIds(validOrders[i]) });
     }
     cursor = page.nextCursor;
-    if (!cursor) return { version, capturedAt, orders: [...orders.values()], invalidOrderNumbers };
+    if (!cursor) return { version, capturedAt, orders: [...orders.values()], invalidOrderNumbers, ...(cashbox?{cashbox}:{}) };
     if (cursors.has(cursor)) throw new Error("Delysoft repitió una página.");
     cursors.add(cursor);
   }

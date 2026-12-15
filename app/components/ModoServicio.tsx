@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import DelysoftCashboxNotice from "./DelysoftCashboxNotice";
 import {SERVICE_RESUME_KEY} from "../../utils/app-version";
 import { requestManualRefresh } from "../../utils/supabase/manual-refresh";
 
@@ -104,6 +105,7 @@ export default function ModoServicio({ children }: { children: (activo: boolean)
       <h2 id={tituloId}>Modo servicio</h2>
       <div><button type="button" disabled={actualizando} onClick={() => void actualizar()}>{actualizando ? "Actualizando…" : "↻ Actualizar"}</button><button ref={salir} type="button" onClick={cerrar} className="service-mode-exit">Salir <span aria-hidden="true">×</span></button></div>
     </header>
+    {activo && <DelysoftCashboxNotice />}
     {activo && aviso && <p className="service-mode-error" role="alert">{aviso}</p>}
     <div className="service-mode-content">{children(activo)}</div>
   </div>;

@@ -716,3 +716,16 @@ html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
 
 .service-ready-order-info { flex: 1; min-width: 0; display: grid; gap: 4px; padding: 6px; }
 .service-ready-order-info .dispatch-order-option { padding: 4px; }
+
+.cashbox-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 6px 16px; font-size: 12px; color: var(--foreground); }
+.cashbox-notice:has(button) { border: 1px solid #FF8F7A; border-radius: 12px; background: #FF8F7A18; }
+.cashbox-notice button,.cashbox-dialog button { min-height: 44px; padding: 8px 12px; border: 1px solid #B794F4; border-radius: 10px; font-weight: 650; cursor: pointer; }
+.cashbox-dialog { margin: auto; width: min(480px,calc(100% - 32px)); max-height: 85svh; overflow: auto; padding: 24px; border: 1px solid #B794F4; border-radius: 24px; color: var(--foreground); background: var(--background); }
+.cashbox-dialog::backdrop { background: #0009; }
+.cashbox-dialog h2 { font-size: 20px; font-weight: 750; }
+.cashbox-dialog p { margin-top: 14px; font-size: 14px; }
+.cashbox-dialog label { display: flex; align-items: center; gap: 12px; margin: 16px 0; min-height: 44px; }
+.cashbox-dialog input { width: 24px; height: 24px; flex-shrink: 0; }
+.cashbox-dialog > div { display: flex; gap: 8px; }
+.cashbox-dialog button:last-child { background: #FF8F7A; color: #3A0F3D; }
+.cashbox-dialog button:disabled { opacity: .5; cursor: default; }

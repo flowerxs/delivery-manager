@@ -1,3 +1,4 @@
+import {loadCashboxState,observeCashbox,readCashboxStatus} from "../../../../utils/delysoft-cashbox-server";
 import { createClient } from "../../../../utils/supabase/server";
 import { SUPABASE_JWKS } from "../../../../utils/supabase/jwks";
 import { callMisushiTool } from "../../../../utils/misushi-mcp";
@@ -35,9 +36,11 @@ export async function POST(request: Request) {
     if (error) { console.warn("[delysoft-sync] data revision unavailable", { code: error.code }); return undefined; }
     return createHash("sha256").update(JSON.stringify(data ?? [])).digest("hex");
   }
+  let cashboxRow:Awaited<ReturnType<typeof loadCashboxState>>;
+  try{cashboxRow=await loadCashboxState(db);}catch{return Response.json({error:"No se pudo comprobar la caja. Los pedidos se conservan."},{status:503,headers});}
   // A second tablet must not hammer the reader after the first one has just synced.
-  if (!fullRead && state.last_run_at && Date.now() - Date.parse(state.last_run_at) < 10000) {
-    return Response.json({ enabled: true, unchanged: true, idle: false, version: state.version, dataVersion: await dataVersion(), capturedAt: state.captured_at }, { headers });
+  if (!fullRead && ((state.last_run_at && Date.now() - Date.parse(state.last_run_at) < 10000) || (cashboxRow?.checked_at && Date.now()-Date.parse(cashboxRow.checked_at)<10000))) {
+    try{return Response.json({ enabled: true, unchanged: true, idle: false, version: state.version, dataVersion: await dataVersion(), capturedAt: state.captured_at, ...(cashboxRow?{cashbox:await readCashboxStatus(db)}:{}) }, { headers });}catch{return Response.json({error:"No se pudo consultar el aviso de caja. Los pedidos se conservan."},{status:503,headers});}
   }
   try {
     const { data: closure, error: closureError } = await db.from("operating_shift_closures").select("id,closed_at").order("closed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
@@ -46,7 +49,9 @@ export async function POST(request: Request) {
       throw new Error("closure");
     }
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
-    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : state.version ?? undefined, closure?.closed_at ?? undefined);
+    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : (cashboxRow?.initialized&&(cashboxRow.state==="cerrada"||cashboxRow.pending_event)?cashboxRow.source_version:state.version) ?? undefined, closure?.closed_at ?? undefined);
+    const cashbox=await observeCashbox(db,snapshot.cashbox,snapshot.version,cashboxRow);
+    if(cashbox.blocked||cashbox.changed||cashbox.retry)return Response.json({enabled:true,sourceReadAt:new Date().toISOString(),version:snapshot.version,capturedAt:snapshot.capturedAt,dataVersion:await dataVersion(),cashbox,unchanged:false,imported:0,updated:0,excluded:0},{headers});
     const age = Date.now() - Date.parse(snapshot.capturedAt);
     const unchanged = snapshot.version === state.version;
     if (snapshot.invalidOrderNumbers) console.warn("[delysoft-sync] orders without valid numbers", { count: snapshot.invalidOrderNumbers });
@@ -55,12 +60,12 @@ export async function POST(request: Request) {
       missingAddressCount: missingAddresses.length,
       missingAddressNumbers: missingAddresses.slice(0, 10).map(order => order.number),
     } : {};
-    if (age > 15 * 60000 && !unchanged) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
+    if (age > 15 * 60000 && !unchanged && (snapshot.capturedAt!==state.captured_at||!cashbox.available)) return Response.json({ code: "PC1_STALE", capturedAt: snapshot.capturedAt, error: "Misushi responde, pero no hay una captura reciente de PC1. Si entraron o cambiaron pedidos después de esa hora, revisá Delysoft y el lector en PC1. Los pedidos guardados se conservan." }, { status: 503, headers });
     if (age < -5 * 60000) return Response.json({ error: "La fecha de lectura de PC1 no es válida. Revisá el reloj del equipo y el lector." }, { status: 503, headers });
     // A full read also enriches observations on tickets already imported at this revision.
     // Never replay stale snapshots just to backfill metadata.
     const refreshObservations = fullRead && age <= 15 * 60000 && snapshot.orders.some(order => Object.hasOwn(order, "notes"));
-    const { data: result, error } = unchanged && !refreshObservations ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
+    const { data: result, error } = (age>15*60000 || (unchanged && !refreshObservations)) ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
       // The existing orders table requires a non-null phone. Missing contact stays empty,
       // not a made-up number; this also works with the SQL already installed by the store.
       p_orders: snapshot.orders.map((order) => ({ ...order, phone: order.phone ?? "" })), p_version: snapshot.version, p_captured_at: snapshot.capturedAt,
@@ -85,7 +90,7 @@ export async function POST(request: Request) {
       const order = item.orders as unknown as { delysoft_order_number: number } | null;
       return order ? [order.delysoft_order_number] : [];
     });
-    return Response.json({ enabled: true, sourceReadAt: new Date().toISOString(), version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: unchanged && age > 15 * 60000, ...result, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues, invalidOrderNumbers: snapshot.invalidOrderNumbers }, { headers });
+    return Response.json({ enabled: true, cashbox, sourceReadAt: new Date().toISOString(), version: snapshot.version, dataVersion: await dataVersion(), capturedAt: snapshot.capturedAt, unchanged, idle: age > 15 * 60000, ...result, needsReview: needsReview ?? 0, reviewNumbers, ...addressIssues, invalidOrderNumbers: snapshot.invalidOrderNumbers }, { headers });
   } catch (error) {
     console.error("[delysoft-sync] failed", error instanceof Error ? error.message : "unknown");
     if (error instanceof Error && ["DelysoftSnapshotChangedError", "DelysoftReadingUnavailableError"].includes(error.name)) {

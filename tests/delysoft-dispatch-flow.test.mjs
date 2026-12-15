@@ -1,3 +1,4 @@
+import {parseDelysoftCashbox} from "../utils/delysoft-cashbox.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -11,7 +12,7 @@ const liveModule = {};
 const liveCode = ts.transpileModule(await read("../utils/delysoft-live.ts"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-new Function("require", "exports", liveCode)(() => ({ delysoftPositiveInteger, parseDelysoftDemo }), liveModule);
+new Function("require", "exports", liveCode)(() => ({ parseDelysoftCashbox,delysoftPositiveInteger, parseDelysoftDemo }), liveModule);
 
 for (const coverageAvailable of [true, false]) {
 test(`a Delysoft delivery is assigned exactly once with coverage ${coverageAvailable ? "available" : "unavailable"}`, async () => {

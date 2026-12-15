@@ -8,7 +8,7 @@ const issueModule={};new Function("require","exports",ts.transpileModule(await r
 const {missingDeliveryAddresses}=issueModule;
 
 const code = ts.transpileModule(await readFile(new URL("../app/api/delysoft/sync/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false, observations = false } = {}) {
+async function invoke({ role = "operations", auth = true, enabled = true, deliveryOnly = true, stateError = false, recent = false, stale = false, unchanged = false, rpcError = false, fullRead = false, observations = false, cashbox = false, cashboxStatus = {available:true}, boxFailure = false } = {}) {
   const calls = [], rpcCalls = [], clientTokens = [];
   const capturedAt = new Date(Date.now() - (stale ? 3600000 : 1000)).toISOString();
   const state = { enabled, delivery_only: deliveryOnly, version: "a".repeat(64), captured_at: capturedAt, last_run_at: recent ? new Date().toISOString() : null };
@@ -24,6 +24,7 @@ async function invoke({ role = "operations", auth = true, enabled = true, delive
   };
   const exports = {};
   new Function("require", "exports", code)((path) => {
+    if(path.endsWith("delysoft-cashbox-server"))return {loadCashboxState:async()=>cashbox?{revision:1,state:"abierta",initialized:true,source_version:"a".repeat(64),pending_event:null,checked_at:null}:null,observeCashbox:async()=>{if(boxFailure)throw new Error("box unavailable");return cashbox?cashboxStatus:{available:false};},readCashboxStatus:async()=>cashboxStatus};
     if (path === "node:crypto") return { createHash };
     if (path.endsWith("delysoft-source-issues")) return { missingDeliveryAddresses };
     if (path.endsWith("supabase/server")) return { createClient: async (token) => { clientTokens.push(token); return db; } };
@@ -81,4 +82,17 @@ test("a full fresh read enriches observations without waiting for a new ticket r
  assert.equal(r.status,200);assert.equal(r.rpcCalls.length,1);assert.equal(r.rpcCalls[0].args.p_orders[0].notes,"SOLICITA POS");
  const stale=await invoke({fullRead:true,unchanged:true,observations:true,stale:true});
  assert.equal(stale.status,200);assert.equal(stale.rpcCalls.length,0);
+});
+
+test('closed or pending cashbox stops importing without disabling reception or losing source data',async()=>{
+ for(const cashboxStatus of [{available:true,state:'cerrada',blocked:true},{available:true,state:'abierta',blocked:true,eventStatus:'pending',eventId:'event'}]){
+ const r=await invoke({cashbox:true,cashboxStatus});assert.equal(r.status,200);assert.equal(r.result.enabled,true);assert.equal(r.result.cashbox.blocked,true);assert.equal(r.rpcCalls.length,0);assert.equal(r.result.imported,0);
+ }
+});
+test('a cashbox-only transition is processed even if the order capture is old, without replaying stale orders',async()=>{
+ const r=await invoke({cashbox:true,stale:true,cashboxStatus:{available:true,changed:true,state:'abierta',turn:'nocturna'}});assert.equal(r.status,200);assert.equal(r.result.cashbox.changed,true);assert.equal(r.rpcCalls.length,0);
+});
+test('first open cashbox baseline allows the existing importer and a box failure never imports past an uncertain boundary',async()=>{
+ const baseline=await invoke({cashbox:true,cashboxStatus:{available:true,baseline:true,state:'abierta',blocked:false}});assert.equal(baseline.status,200);assert.equal(baseline.rpcCalls.length,1);
+ const failure=await invoke({cashbox:true,boxFailure:true});assert.equal(failure.status,502);assert.equal(failure.rpcCalls.length,0);
 });

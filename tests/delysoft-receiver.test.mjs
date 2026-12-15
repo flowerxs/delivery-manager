@@ -77,3 +77,8 @@ test("connection time only advances when the server confirms a fresh source cons
     assert.equal(r.status.lastSuccessAt, "2026-12-08T17:09:00Z");
   } finally { r.control.dispose(); }
 });
+
+test('another screen resolving a cashbox notice refreshes operations even without a source-version or order-hash change',async()=>{
+ const r=receiver([{enabled:true,version:'same',dataVersion:'same',cashbox:{available:true,state:'cerrada',blocked:true,eventId:'event',eventStatus:'pending'}},{enabled:true,version:'same',dataVersion:'same',cashbox:{available:true,state:'cerrada',blocked:true,eventId:null,eventStatus:null}}]);
+ try{await r.control.refresh();assert.equal(r.changes,1);await r.next();assert.equal(r.changes,2);}finally{r.control.dispose();}
+});
