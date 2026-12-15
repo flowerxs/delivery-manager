@@ -32,3 +32,10 @@ test('memory canonical and original attempts do not repeat an identical failed p
  const text='Gabriel Pereira 3121 /2';await resolveRememberedDelysoftAddress(database({canonical_query:'Gabriel Pereira 3121, Montevideo',door:'3121',conflicted:false}),text,call);
  assert.equal(searches.length,1);
 });
+
+test('municipality-specific memory stays separate and a remembered street retains ticket crossing context',async()=>{
+ assert.notEqual(addressMemoryKey('Calle Escrita Mal 123, Municipio CH'),addressMemoryKey('Calle Escrita Mal 123, Municipio A'));
+ const queries=[];const point={latitude:-34.91,longitude:-56.16,zone:{id:'z',name:'Zone',fee:95}};
+ const result=await resolveRememberedDelysoftAddress(database({canonical_query:canonical,door:'123',conflicted:false}),'Calle Escrita Mal 123 /805, esq. Libertad, Municipio CH',async()=>null,async(query)=>{queries.push(query);return point;});
+ assert.equal(result.point,point);assert.match(queries[0],/Calle Correcta 123, esquina Libertad, Municipio CH, Montevideo$/);
+});

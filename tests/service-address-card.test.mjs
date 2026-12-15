@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import ts from 'typescript';import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+const require=createRequire(import.meta.url),cache=new Map();function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file);const mod={exports:{}};cache.set(file,mod.exports);const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;new Function('require','module','exports',code)(name=>name.includes('supabase/client')?{createClient:()=>{throw Error('Rendering must not write orders');}}:name.startsWith('.')?load(path.resolve(path.dirname(file),name)+(fs.existsSync(path.resolve(path.dirname(file),name)+'.tsx')?'.tsx':'.ts')):require(name),mod,mod.exports);return mod.exports;}
+const Cocina=load('app/components/CocinaMapa.tsx').default;
+test('service card exposes verification between order identity and address without nesting it in the ready button',()=>{
+ const order={id:'fixture-order',order_number:11,customer_name:'Cliente de prueba',delivery_address:'Dirección de prueba 123',delivery_latitude:null,delivery_longitude:null};
+ const html=renderToStaticMarkup(React.createElement(Cocina,{servicio:true,pedidos:[order],sugerencias:[],calculando:false,errorCalculo:'',onCalcular(){},onListo:async()=>{}}));
+ const header=html.indexOf('service-order-heading'),verify=html.indexOf('aria-label="Verificar dirección del pedido 11"'),address=html.indexOf('class="service-order-address"');assert.ok(header<verify&&verify<address);
+ assert.match(html,/<dialog[^>]*class="service-address-dialog/);assert.match(html,/aria-label="Marcar listo el pedido 11/);
+ let depth=0;for(const tag of html.matchAll(/<\/?button\b[^>]*>/g)){depth+=tag[0].startsWith('</')?-1:1;assert.ok(depth>=0&&depth<=1,'buttons must be independent controls');}assert.equal(depth,0);
+});

@@ -70,3 +70,19 @@ test('a spelling variant with omitted given name requires exact IDE street ident
  const r=await support.resolveSupportedAddress('Brandzen 1956 apto 205',p.call,{ideLookup:async()=>[exact]});assert.equal(r.point?.zone.fee,95);assert.equal(r.trace.ideExact,true);assert.ok(r.trace.queries.length<=3);
  const far=provider('C. Cnel. Brandzen 1956');assert.equal((await support.resolveSupportedAddress('Brandzen 1956',far.call,{ideLookup:async()=>[{...exact,latitude:-34.8}]})).point,null);
 });
+
+test('a venue preceding a precise full address is not mistaken for another street',async()=>{
+ const p=provider('Doctor Juan A. Rodriguez 1486','Juan Antoño, Dr. Juan A. Rodriguez 1486, 11200 Montevideo, Departamento de Montevideo, Uruguay');
+ const result=await support.resolveSupportedAddress('Juan Antonio Rodríguez 1486, apto. 1202, entre C. Coronel Brandzen y Guayabos',p.call,{ideLookup:noIde});
+ assert.equal(result.point?.zone.fee,95);assert.equal(p.calls.filter(x=>x.name==='buscar_direccion_envios').length,1);
+ assert.ok(p.calls[0].args.direccion.includes('entre C. Coronel Brandzen y Guayabos'));assert.ok(!p.calls[0].args.direccion.includes('1202'));
+ assert.equal(support.sameSupportedDoor('Juan Antonio Rodriguez 1486','Juan Antoño, Dr. Juan A. Rodriguez 1487, Montevideo'),false);
+ assert.equal(support.sameSupportedDoor('Juan Antonio Rodriguez 1486','Otra Calle 99, Dr. Juan A. Rodriguez 1486, Montevideo'),false);
+});
+test('cross streets and an explicit municipality guide lookup without changing the door',async()=>{
+ const query='Gabriel Pereira 3121 /102, esq. Libertad, Municipio CH';const p=provider('Gabriel Pereira 3121, Municipio CH, Montevideo');
+ const result=await support.resolveSupportedAddress(query,p.call,{ideLookup:noIde});assert.equal(result.point?.zone.fee,95);
+ assert.match(p.calls[0].args.direccion,/3121, esquina Libertad, Municipio CH, Montevideo$/);assert.ok(!p.calls[0].args.direccion.includes('102'));
+ assert.equal(support.sameSupportedDoor(query,'Gabriel Pereira 3121, Municipio A, Montevideo'),false);
+ assert.equal(support.sameSupportedDoor(query,'Gabriel Pereira 3122, Municipio CH, Montevideo'),false);
+});

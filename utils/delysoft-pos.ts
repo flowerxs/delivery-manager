@@ -28,7 +28,7 @@ export async function deliverDelysoftPos(db: SupabaseClient, call: Call, read: (
    await record("confirmed",source.id!==String(job.source_id)?"Confirmado en la edición de Delysoft, ID "+source.id+" · destino "+target:null);continue;
   }
   if(source.id!==String(job.source_id)){
-   await record("error","El pedido fue editado en Delysoft y su destino no coincide. Revisá la asignación; no se reenvió al comprobante anterior.");continue;
+   await record("error","Delysoft reemplazó el comprobante del mismo pedido. Falta confirmar su asignación vigente; no se reenvió a la factura anterior.");continue;
   }
   const result=await call<{estado?:string;resultados?:{pedido_id?:number;estado?:string}[]}>("resultado_asignacion_delysoft",{local:"MISUSHI_MVD",solicitud_id:job.id});
   if(result.estado!=="no_encontrada") {
@@ -36,7 +36,7 @@ export async function deliverDelysoftPos(db: SupabaseClient, call: Call, read: (
    const item=entries.find(entry=>entry.pedido_id===job.source_id);
    if(item?.estado==="cambio_en_pos") {
     const current=targets.cadetes.find(t=>t.id===source.sourceCourierId)?.nombre??"sin destino";
-    await record("error","Delysoft informa un cambio en el pedido: figura en "+current+" y la app esperaba "+(expected?.nombre??"otro destino")+". Revisá el pago antes de reenviar.");continue;
+    await record("error","Corrección manual en Delysoft: "+current+". Se respeta el cambio; no se reenvía la asignación anterior.");continue;
    }
    const terminal=["error","fallida","rechazada","cancelada","cancelado"].includes(result.estado??"")
     || entries.some(entry=>entry.pedido_id===job.source_id&&["error","fallida","rechazada","no_encontrado","cancelado"].includes(entry.estado??""));

@@ -1,4 +1,4 @@
-import {cleanProviderAddressLabel,delysoftAddressParts} from './delysoft-address';
+import {cleanProviderAddressLabel,delysoftAddressParts,delysoftAddressContext,withDelysoftAddressContext} from './delysoft-address';
 import {createStreetCatalogNormalizer} from './street-catalog-experiment';
 import catalog from '../data/montevideo-streets.json';
 import {lookupIdeAddress,type IdeAddress} from './ide-address';
@@ -16,6 +16,8 @@ export function readableCatalogStreet(value:string){
 const roadKinds:Record<string,string>={av:'avenida',avda:'avenida',avenida:'avenida',bv:'bulevar',bvar:'bulevar',blv:'bulevar',blvd:'bulevar',bulevar:'bulevar',rbla:'rambla',rambla:'rambla',cno:'camino',camino:'camino',pje:'pasaje',psje:'pasaje',pasaje:'pasaje',pl:'plaza',pza:'plaza',plaza:'plaza'};
 function roadKind(query:string){return roadKinds[key(query).replace(/^(?:calle|c) /,'').split(' ')[0]]??null;}
 function sameIdentity(query:string,label:string){
+ const requested=delysoftAddressContext(query).municipality,returned=delysoftAddressContext(label).municipality;
+ if(requested&&returned&&requested!==returned)return false;
  const expected=delysoftAddressParts(query),actualParts=delysoftAddressParts(label,false);
  if(!expected||!actualParts||expected.number!==actualParts.number)return false;
  const leftKind=roadKind(expected.query),rightKind=roadKind(actualParts.query);
@@ -33,7 +35,7 @@ export async function resolveSupportedAddress(address:string,call:Call,options:O
  const trace:AddressSupportTrace={queries:[],ideQueries:[],reason:'invalid_address',ideExact:false};
  const expected=delysoftAddressParts(address),normalized=matcher.normalize(address);
  if(!expected||!normalized.door)return {point:null,trace};
- if(normalized.status==='ambiguous'){trace.reason='ambiguous_street';return {point:null,trace};}
+ // Ambiguous catalogue names need one exact independent portal, never the first suggestion.
  const pending=new Map<string,Promise<unknown>>();let quoteCount=0;
  const once:Call=(name,args)=>{const k=name+JSON.stringify(args);if(!pending.has(k))pending.set(k,call(name,args));return pending.get(k)!;};
  const uniqueReview=normalized.status==='review'&&normalized.candidates.length===1?normalized.candidates[0]:null;
@@ -45,7 +47,7 @@ export async function resolveSupportedAddress(address:string,call:Call,options:O
  const shortened=official?.replace(/(?<=\s)[A-Z](?=\s+[A-ZÁÉÍÓÚÑ])/g,'').replace(/\s+/g,' ');
  const simple=shortened?delysoftAddressParts(shortened+' '+expected.number)?.query:null;
  const validSimple=simple&&selected&&matcher.normalize(simple).street?.id===selected.id?simple:null;
- const proposals=[expected.query,readable,validSimple].filter((q):q is string=>!!q);
+ const proposals=[withDelysoftAddressContext(expected.query,address),expected.query,readable,validSimple].filter((q):q is string=>!!q);
  const queries=[...new Map(proposals.map(q=>[key(q),q])).values()];
  let ide:IdeAddress[]=[];let requireIde=normalized.status!=='matched';
  async function askIde(query:string){
@@ -54,12 +56,13 @@ export async function resolveSupportedAddress(address:string,call:Call,options:O
   try{ide=ide.concat(await (options.ideLookup??lookupIdeAddress)(query,options.signal));trace.ideExact=ide.length>0;}catch{trace.reason='ide_unavailable';}
  }
  if(requireIde){
-  if(!uniqueReview){trace.reason='unconfirmed_street';return {point:null,trace};}
-  if(readable)await askIde(readable);
-  ide=ide.filter(p=>sameIdentity(readable!,p.query));
-  if(ide.length!==1){trace.reason='ide_not_exact';return {point:null,trace};}
+  if(!uniqueReview&&normalized.status!=='ambiguous'){trace.reason='unconfirmed_street';return {point:null,trace};}
+  await askIde(readable??expected.query);
+  ide=ide.filter(p=>sameIdentity(readable??expected.query,p.query));
+  if(ide.length!==1){trace.reason=normalized.status==='ambiguous'?'ambiguous_street':'ide_not_exact';return {point:null,trace};}
  }
  async function tryQuery(query:string):Promise<Point|null>{
+  query=withDelysoftAddressContext(query,address,false);
   if(trace.queries.some(q=>key(q)===key(query))||trace.queries.length>=3||quoteCount>=5||options.signal?.aborted)return null;
   trace.queries.push(query);
   try{
@@ -86,12 +89,12 @@ export async function resolveSupportedAddress(address:string,call:Call,options:O
  const failures=new Set<string>();
  async function attempt(query:string){const point=await tryQuery(query);if(!point)failures.add(trace.reason);return point;}
  // Prefer a readable official name for a review corroborated independently by IDE.
- const initial=requireIde?[readable!,validSimple].filter((q):q is string=>!!q):queries.slice(0,2);
+ const initial=requireIde?[withDelysoftAddressContext(readable??ide[0].query,address),readable??ide[0].query,validSimple].filter((q):q is string=>!!q):queries.slice(0,2);
  for(const q of initial){const point=await attempt(q);if(point)return {point,trace};}
  if(!ide.length)await askIde(readable??expected.query);
  const safeIde=ide.filter(p=>(!sourceId||matcher.normalize(p.query).street?.id===sourceId)&&p.door===expected.number);
  if(safeIde.length===1){requireIde=true;const point=await attempt(safeIde[0].query);if(point)return {point,trace};}
- const remaining=[validSimple,...(uniqueReview?[expected.query]:[]),rawCatalog,expected.query+', Uruguay'].find(q=>q&&!trace.queries.some(sent=>key(sent)===key(q)));
+ const remaining=[...queries,validSimple,...(uniqueReview?[expected.query]:[]),rawCatalog,expected.query+', Uruguay'].find(q=>q&&!trace.queries.some(sent=>key(sent)===key(q)));
  if(remaining){const point=await attempt(remaining);if(point)return {point,trace};}
  const important=['providers_disagree','outside_coverage','approximate','unconfirmed_provider_detail'].find(reason=>failures.has(reason));
  if(important)trace.reason=important;

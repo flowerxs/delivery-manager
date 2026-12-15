@@ -191,3 +191,16 @@ test('explicit prior non-credit movement IDs survive live parsing without trusti
  const p=page();p.pedidos[0].movimientos=[{id:123,nota_credito:false},{id:'124',nota_credito:false},{id:125,nota_credito:true},{id:126},{id:0,nota_credito:false},null];
  const result=await readDelysoftLive(async()=>p,'2026-12-04');assert.deepEqual(result.orders[0].previousSourceIds,['123','124']);assert.deepEqual(result.orders[0].movements,[]);
 });
+
+ test("a replacement invoice keeps the comanda and address despite a historical credit note",async()=>{
+ const p=page(),original=structuredClone(p.pedidos[0]);
+ Object.assign(p.pedidos[0],{id:23456,revision:3,nota_credito:false,cancelado:false,devuelto:false,movimientos:[{id:12345,nota_credito:false},{id:12346,nota_credito:true}]});
+ const result=await readDelysoftLive(async()=>p,"2026-12-04");
+ assert.equal(result.orders.length,1);const current=result.orders[0];
+ assert.equal(current.id,"23456");assert.equal(current.number,Number(original.numero));assert.equal(current.address,original.direccion_entrega);
+ assert.equal(current.creditNote,false);assert.equal(current.cancelled,false);assert.deepEqual(current.previousSourceIds,["12345"]);
+ });
+ test("the same comanda and address cannot invent an invoice predecessor",async()=>{
+ const p=page();Object.assign(p.pedidos[0],{id:23456,movimientos:[]});
+ const result=await readDelysoftLive(async()=>p,"2026-12-04");assert.deepEqual(result.orders[0].previousSourceIds,[]);
+ });

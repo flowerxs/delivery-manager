@@ -700,3 +700,19 @@ html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
 .service-mode.is-active .kitchen-card-options { position: absolute; right: 6px; top: 6px; }
 .service-mode.is-active .kitchen-order-info > strong { padding-right: 48px; min-height: 44px; display: block; }
 .service-mode.is-active .dispatch-selected-orders .service-order-menu-trigger { width: 44px; min-width: 44px; height: 44px; }
+
+/* Service cards: order identity, visible verification, ticket address, ready action. */
+.service-verify-address { display: inline-flex; align-items: center; justify-content: flex-start; min-height: 44px; max-width: 100%; padding: 4px 8px; border: 1px solid #B794F4; border-radius: 9px; background: transparent; color: inherit; font-size: 12px; font-weight: 650; text-align: left; cursor: pointer; }
+.service-verify-address:disabled { opacity: .5; cursor: default; }
+.service-mode.is-active .kitchen-panel { flex-basis: 300px; height: 300px; min-height: 300px; max-height: 300px; }
+.service-mode.is-active .kitchen-order-card.kitchen-service-card { display: grid; grid-template-rows: 24px 44px minmax(24px,1fr) 44px; gap: 4px; padding: 8px; }
+.service-order-heading { display: block; padding-right: 48px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.service-order-heading > span { font-weight: 500; }
+.service-order-address { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 15px; }
+.service-mode.is-active .kitchen-service-card > .kitchen-card-action { display: block; height: 44px; padding: 0; }
+.service-mode.is-active .kitchen-service-card .kitchen-ready-button { height: 44px; min-height: 44px; }
+.service-mode.is-active .dispatch-selected-orders .service-verify-address { display: flex; margin-top: 4px; min-height: 44px; }
+.service-address-dialog { text-align: left; }
+
+.service-ready-order-info { flex: 1; min-width: 0; display: grid; gap: 4px; padding: 6px; }
+.service-ready-order-info .dispatch-order-option { padding: 4px; }

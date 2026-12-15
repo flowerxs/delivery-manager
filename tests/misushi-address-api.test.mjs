@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 import {createHash} from "node:crypto";
-import { cleanProviderAddressLabel, delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../utils/delysoft-address.ts";
+import { delysoftAddressContext, withDelysoftAddressContext, cleanProviderAddressLabel, delysoftAddressParts, locateDelysoftAddress, sameDelysoftDoor } from "../utils/delysoft-address.ts";
 
-const memory={};new Function("require","exports",ts.transpileModule(await readFile('utils/delysoft-address-memory.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(name=>name==='node:crypto'?{createHash}:{delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor},memory);
+const memory={};new Function("require","exports",ts.transpileModule(await readFile('utils/delysoft-address-memory.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(name=>name==='node:crypto'?{createHash}:{delysoftAddressContext,withDelysoftAddressContext,delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor},memory);
 const compileSupport=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const catalogue=JSON.parse(await readFile('data/montevideo-streets.json','utf8'));
 const catalogueModule={};new Function('require','exports',compileSupport(await readFile('utils/street-catalog-experiment.ts','utf8')))(()=>({delysoftAddressParts}),catalogueModule);
-const addressSupport={};new Function('require','exports',compileSupport(await readFile('utils/delysoft-address-support.ts','utf8')))(name=>name.endsWith('delysoft-address')?{cleanProviderAddressLabel,delysoftAddressParts,sameDelysoftDoor}:name.includes('street-catalog-experiment')?catalogueModule:name.includes('montevideo-streets')?{default:catalogue}:{lookupIdeAddress:async()=>[]},addressSupport);
+const addressSupport={};new Function('require','exports',compileSupport(await readFile('utils/delysoft-address-support.ts','utf8')))(name=>name.endsWith('delysoft-address')?{delysoftAddressContext,withDelysoftAddressContext,cleanProviderAddressLabel,delysoftAddressParts,sameDelysoftDoor}:name.includes('street-catalog-experiment')?catalogueModule:name.includes('montevideo-streets')?{default:catalogue}:{lookupIdeAddress:async()=>[]},addressSupport);
 const orderId='00000000-0000-0000-0000-000000000002';
 const code=ts.transpileModule(await readFile(new URL('../app/api/misushi-address/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function api({authorized=true,covered=true,quoteUnavailable=false,role="operations",orderStatus="ready",orderAddress="Gabriel Pereira 3121 /805",saveFailure=false}={}){
@@ -20,7 +20,7 @@ function api({authorized=true,covered=true,quoteUnavailable=false,role="operatio
     if(path.endsWith("supabase/jwks"))return {SUPABASE_JWKS:{}};
     if(path.endsWith("delysoft-address-memory"))return memory;
     if(path.endsWith("delysoft-address-support"))return addressSupport;
-    if(path.endsWith("delysoft-address"))return {delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor};
+    if(path.endsWith("delysoft-address"))return {delysoftAddressContext,withDelysoftAddressContext,delysoftAddressParts,locateDelysoftAddress,sameDelysoftDoor};
     if(path.endsWith("misushi-mcp"))return {callMisushiTool:async(name,args)=>{calls.push({name,args});if (quoteUnavailable && name==="cotizar_direccion_envios") throw new Error("Proveedor no disponible");return name==="buscar_direccion_envios"?{sesion_id:"s",busqueda_id:"b",sugerencias:[{placeId:"p",label:"Gabriel Pereira 3121"}]}:{direccion:{label:"Gabriel Pereira 3121",latitude:-34.91,longitude:-56.16,approximate:false,quoteable:covered,zone:covered?{id:"z",name:"Zona",fee:95}:null}};}};
     throw Error(path);
   },exports);

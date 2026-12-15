@@ -6,6 +6,7 @@ import { attachOrderDrag, type DragPhase } from "../../utils/map-order-drag";
 import { markKitchenOrderReady } from "../../utils/kitchen-order";
 import { createClient } from "../../utils/supabase/client";
 
+import VerificarDireccionDelysoft from "./VerificarDireccionDelysoft";
 import GestionarPedido from "./GestionarPedido";
 
 export type PedidoCocinaMapa = {
@@ -98,8 +99,13 @@ export default function CocinaMapa({ pedidos, sugerencias, desactualizado, calcu
             <strong>#{String(p.order_number).padStart(3, "0")} <span>{p.customer_name}</span></strong><small title={p.delivery_address}>{p.delivery_address}</small>
             {sugerencia && <span className="kitchen-recommendation">{sugerencia.recommendedCourierName ?? "Conviene sumar"} · +{Math.round(sugerencia.additionalSeconds / 60)} min</span>}
         </span>;
-        return <li key={p.id} className={`kitchen-order-card kitchen-order-card-actionable ${sugerencia ? "is-recommended" : ""}`}>
-          <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)}>{datos}{!ubicado && <small className="block">Ubicación pendiente</small>}</TarjetaLista>
+        return <li key={p.id} className={`kitchen-order-card kitchen-order-card-actionable ${servicio ? "kitchen-service-card" : ""} ${sugerencia ? "is-recommended" : ""}`}>
+          {servicio ? <>
+            <strong className="service-order-heading">#{String(p.order_number).padStart(3,"0")} <span>{p.customer_name}</span></strong>
+            <VerificarDireccionDelysoft compacto disabled={Boolean(guardando)||Boolean(arrastre)} id={p.id} number={String(p.order_number)} address={p.delivery_address} />
+            <small className="service-order-address" title={p.delivery_address}>{p.delivery_address}</small>
+            <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={id=>void listo(id)}><span className="sr-only">Pedido #{p.order_number}</span></TarjetaLista>
+          </> : <TarjetaLista pedido={p} disabled={Boolean(guardando)} onDrag={mover} onReady={(id) => void listo(id)}>{datos}{!ubicado && <small className="block">Ubicación pendiente</small>}</TarjetaLista>}
           {servicio && <div className="kitchen-card-options"><GestionarPedido compacto id={p.id} numero={String(p.order_number)} retira={false} eliminado={false} bloqueado={Boolean(guardando) || Boolean(arrastre)} /></div>}
           {!servicio && guardando === p.id && <span role="status" className="kitchen-message">Marcando listo…</span>}
         </li>;

@@ -60,8 +60,9 @@ export function cleanProviderAddressLabel(value: string) {
   const chunks=value.split(',').map(chunk=>chunk.trim());
   const prefix=chunks[0]??'';
   const decorated=/^(?:[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}|(?:Edificio|Hotel|Torre) [\p{L} .'-]+)$/iu.test(prefix);
-  if(!decorated||chunks.length<2)return value;
-  if(chunks.slice(2).some(chunk=>! /^(?:\d{5}\s+)?Montevideo$|^Departamento de Montevideo$|^Montevideo Department$|^Uruguay$/i.test(chunk)))return value;
+  const namedPlace=!/\d|\/|\b(?:esq(?:uina)?|entre)\b/i.test(prefix)&&/[\p{L}]/u.test(prefix)&&chunks.length>=3&&/^[\p{L} .'-]+(?:\d+[\p{L} .'-]+)* \d{1,5}(?: bis)?$/iu.test(chunks[1]??'');
+  if((!decorated&&!namedPlace)||chunks.length<2)return value;
+  if(chunks.slice(2).some(chunk=>! /^(?:\d{5}\s+)?Montevideo$|^Departamento de Montevideo$|^Montevideo Department$|^Uruguay$|^Municipio\s+(?:CH|[A-G])$/i.test(chunk)))return value;
   return chunks.slice(1).join(', ');
 }
 export function delysoftAddressParts(value: string, permitirNumeroSobrante = true) {
@@ -87,7 +88,7 @@ export function delysoftAddressParts(value: string, permitirNumeroSobrante = tru
     if (extraNumber) tail = tail.slice(extraNumber[0].length);
     const remainder = tail.replace(/^[\s,;·.-]+/, "");
     const apartment = /^(?:\/|#\s*\S|\(?\s*(?:apartamentos?|apartment|apart|departamento|depto|dpto|dto|unidad|unit|aptos?|apt|ap|piso|local|interior|torre|bloque|block)\.?(?=$|\s|[:#º°-]|\d|[a-z](?:\d|$)))/i.test(remainder);
-    const instructions = /^(?:entre|esq(?:uina)?\.?|casi|piso|torre|bloque|block|casa|fondo|frente|port[oó]n|Montevideo|Uruguay|Departamento)\b/i.test(remainder);
+    const instructions = /^(?:entre|esq(?:uina)?\.?|casi|piso|torre|bloque|block|casa|fondo|frente|port[oó]n|Municipio|Montevideo|Uruguay|Departamento)\b/i.test(remainder);
     const postalCity = /^\d{5}\s+Montevideo\b/i.test(remainder);
     const locality = /^[,;·]/.test(tail.trimStart()) && !/\d/.test(remainder);
     // Never reinterpret a second unexplained door number as the real door.
@@ -193,4 +194,18 @@ async function locateDelysoftQuery(expected: NonNullable<ReturnType<typeof delys
     return { latitude: point.latitude, longitude: point.longitude, zone: point.zone };
   }
   return null;
+}
+
+/** Context guides searches; apartments never become doors or cross streets. */
+export function delysoftAddressContext(address:string){
+ const municipality=address.match(/\bmunicipio\s*[:.-]?\s*(CH|[A-G])\b/i)?.[1]?.toUpperCase()??null;
+ const match=address.match(/(?:^|[,;]|\s)(entre|esq(?:uina)?\.?|casi)\s+([^,;\r\n]{2,120})/i);
+ let crossing=match?.[2]?.replace(/\s+municipio\b.*$/i,'').trim()??null;
+ if(crossing&&(!/^[\p{L}\d .'-]+$/u.test(crossing)||!/[\p{L}]/u.test(crossing)||/\b(?:apto?|apartamento|piso)\b/i.test(crossing)))crossing=null;
+ return {municipality,crossing:crossing?(match![1].toLowerCase().startsWith('entre')?'entre ':'esquina ')+crossing:null};
+}
+export function withDelysoftAddressContext(query:string,address:string,includeCrossing=true){
+ const context=delysoftAddressContext(address);
+ const suffix=[includeCrossing?context.crossing:null,context.municipality?'Municipio '+context.municipality:null].filter(Boolean).join(', ');
+ return suffix&&!query.toLowerCase().includes(suffix.toLowerCase())?query.replace(/, Montevideo$/,', '+suffix+', Montevideo'):query;
 }

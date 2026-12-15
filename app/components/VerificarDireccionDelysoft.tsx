@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 import { delysoftAddressParts, sameDelysoftDoor } from "../../utils/delysoft-address";
 
 type Suggestion = { placeId: string; label: string; detail: string };
-export default function VerificarDireccionDelysoft({ id, address, number }: { id: string; address: string; number: string }) {
+export default function VerificarDireccionDelysoft({ id, address, number, compacto = false, disabled = false }: { id: string; address: string; number: string; compacto?: boolean; disabled?: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const [open, setOpen] = useState(false);
+  useEffect(() => { const element=dialog.current; if(open) { if(element&&!element.open)element.showModal(); } else element?.close(); },[open]);
   const originalDoor = delysoftAddressParts(address)?.number;
   const originalQuery = delysoftAddressParts(address)?.query ?? address.replace(/^\s*\[entrega\]\s*/i, "");
   const [query, setQuery] = useState(originalQuery);
@@ -81,9 +84,9 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setOpen(true); }} className="min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold">Verificar dirección</button>
-    {open && <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby={`locate-${id}`} className="max-h-[85svh] w-full max-w-lg overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D]">
-      <div className="flex items-center justify-between gap-4"><h2 id={`locate-${id}`} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => {setOpen(false);setSearching(false);}} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
+    <button type="button" disabled={disabled} aria-label={`Verificar dirección del pedido ${number}`} onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setOpen(true); }} className={compacto?"service-verify-address":"min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold"}>Verificar dirección</button>
+    <dialog ref={dialog} onCancel={event => { if(busy)event.preventDefault(); else {setOpen(false);setSearching(false);} }} aria-labelledby={titleId} className="service-address-dialog m-auto max-h-[85svh] w-[min(512px,calc(100%_-_32px))] overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D] backdrop:bg-black/60">
+      <div className="flex items-center justify-between gap-4"><h2 id={titleId} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => {setOpen(false);setSearching(false);}} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
       <p className="my-3 break-words text-sm">Ticket: {address}</p>
       <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); setSearching(false); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
       <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan. Las correcciones verificadas de calle y puerta se recordarán para próximos pedidos.</p>
@@ -99,6 +102,6 @@ export default function VerificarDireccionDelysoft({ id, address, number }: { id
         </button>}
       </div>}
       <div className="mt-3 space-y-2">{search?.suggestions.map((item) => <button type="button" disabled={busy || changedBis || (expectedDoor?.endsWith(" bis") && !sameDelysoftDoor(query, item.label))} onClick={() => void select(item)} key={item.placeId} className="min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3 text-left"><strong className="block">{item.label}</strong><span className="text-sm text-[#765E73]">{item.detail}</span></button>)}</div>
-    </section></div>}
+    </dialog>
   </>;
 }

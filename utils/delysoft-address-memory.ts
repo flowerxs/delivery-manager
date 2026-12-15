@@ -1,13 +1,13 @@
 import {createHash} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {delysoftAddressParts,locateDelysoftAddress} from "./delysoft-address";
+import {delysoftAddressContext,withDelysoftAddressContext,delysoftAddressParts,locateDelysoftAddress} from "./delysoft-address";
 type Call=(name:string,args:Record<string,unknown>)=>Promise<unknown>;
 type Point=NonNullable<Awaited<ReturnType<typeof locateDelysoftAddress>>>;
 export function addressMemoryKey(address:string){
  const parts=delysoftAddressParts(address);if(!parts)return null;
  const suffix=" "+parts.number+", Montevideo";
  const name=parts.query.slice(0,-suffix.length).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
- return createHash("sha256").update(JSON.stringify(["MISUSHI_MVD",name,parts.number])).digest("hex");
+ return createHash("sha256").update(JSON.stringify(["MISUSHI_MVD",name,parts.number,...(delysoftAddressContext(address).municipality?[delysoftAddressContext(address).municipality]:[])])).digest("hex");
 }
 export function addressMemoryRecord(original:string,canonical:string|null){
  const source=delysoftAddressParts(original),target=canonical?delysoftAddressParts(canonical,false):null;
@@ -37,7 +37,7 @@ export async function resolveRememberedDelysoftAddress(db:SupabaseClient,address
   }
   return result;
  };
- if(canonical){const point=await resolve(canonical,observed);if(point)return {point,canonicalQuery:confirmedQuery,memoryUsed:true};}
+ if(canonical){const point=await resolve(withDelysoftAddressContext(canonical,address),observed);if(point)return {point,canonicalQuery:confirmedQuery,memoryUsed:true};}
  const point=await resolve(address,observed);
  return {point,canonicalQuery:point?confirmedQuery:null,memoryUsed:false};
 }

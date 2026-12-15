@@ -4,6 +4,7 @@ import {callMisushiTool} from "../../../../utils/misushi-mcp";
 import {readDelysoftLive} from "../../../../utils/delysoft-live";
 import {paymentLabel} from "../../../../utils/order-payments";
 import {deliverDelysoftPos} from "../../../../utils/delysoft-pos";
+import {isManualDelysoftCorrection,summarizeDelysoftAssignments} from "../../../../utils/delysoft-assignment-status";
 export const maxDuration=60;
 export async function POST(request:Request) {
  const headers={"Cache-Control":"no-store"};
@@ -20,10 +21,10 @@ export async function POST(request:Request) {
   const signal=AbortSignal.timeout(45000);
   const call=<T,>(name:string,args:Record<string,unknown>)=>callMisushiTool<T>(name,args,signal);
   await deliverDelysoftPos(db,call,()=>readDelysoftLive(call));
-  const {data:rows,error:queryError}=await db.from("delysoft_pos_assignments").select("status").in("status",["pending","sending","error"]);
+  const {data:rows,error:queryError}=await db.from("delysoft_pos_assignments").select("status,message").in("status",["pending","sending","error"]);
   if(queryError&&!["42P01","PGRST205"].includes(queryError.code))throw queryError;
   const {data:issues}=await db.from("delysoft_pos_assignments").select("method,pos_number,message,orders(order_number,delysoft_order_number)").eq("status","error").order("created_at",{ascending:false}).limit(3);
-  const details=(issues??[]).map(issue=>{const order=Array.isArray(issue.orders)?issue.orders[0]:issue.orders;return (issue.method==="pos"?"POS "+issue.pos_number:paymentLabel(issue.method))+(order?" · Pedido #"+(order.delysoft_order_number??order.order_number):"")+": "+(issue.message??"Revisá la asignación en Delysoft.");});
-  return Response.json({issues:details,pending:rows?.filter(r=>r.status!=="error").length??0,errors:rows?.filter(r=>r.status==="error").length??0},{headers});
+  const details=(issues??[]).filter(issue=>!isManualDelysoftCorrection(issue.message)).map(issue=>{const order=Array.isArray(issue.orders)?issue.orders[0]:issue.orders;return (issue.method==="pos"?"POS "+issue.pos_number:paymentLabel(issue.method))+(order?" · Pedido #"+(order.delysoft_order_number??order.order_number):"")+": "+(issue.message??"Revisá la asignación en Delysoft.");});
+  return Response.json({issues:details,...summarizeDelysoftAssignments(rows??[])},{headers});
  }catch{return Response.json({error:"Hay asignaciones pendientes de confirmar en Delysoft. Se volverá a intentar."},{status:503,headers});}
 }

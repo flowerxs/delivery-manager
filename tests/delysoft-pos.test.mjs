@@ -63,3 +63,8 @@ test('a cancelled edited source and an invalid timestamp can never confirm or di
  const x=setup({target:901,payload:{saved:true}});x.snapshot.orders[0].cancelled=true;await deliverDelysoftPos(x.db,x.call,x.read);assert.equal(x.job.status,'error');
  const y=setup();y.snapshot.capturedAt='invalid';await assert.rejects(deliverDelysoftPos(y.db,y.call,y.read),/PC1/);assert.equal(y.calls.length,0);
 });
+
+test('a remote manual correction stops resending and remains an audit record rather than a transport failure',async()=>{
+ const x=setup({payload:{saved:true},target:902});const call=async(name,args)=>name==='resultado_asignacion_delysoft'?{estado:'confirmado',resultados:[{pedido_id:12345,estado:'cambio_en_pos'}]}:x.call(name,args);
+ await deliverDelysoftPos(x.db,call,x.read);assert.equal(x.job.status,'error');assert.ok(!x.calls.some(c=>c.name==='asignar_cadete_delysoft'));
+});
