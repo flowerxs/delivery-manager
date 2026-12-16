@@ -40,7 +40,7 @@ export async function resolveSupportedAddress(address:string,call:Call,options:O
  const once:Call=(name,args)=>{const k=name+JSON.stringify(args);if(!pending.has(k))pending.set(k,call(name,args));return pending.get(k)!;};
  const uniqueReview=normalized.status==='review'&&normalized.candidates.length===1?normalized.candidates[0]:null;
  const selected=normalized.street??uniqueReview;
- const sourceId=selected?.id;
+ let sourceId=selected?.id;
  const rawCatalog=selected?delysoftAddressParts(selected.name+' '+expected.number)?.query:null;
  const official=selected?readableCatalogStreet(selected.name):null;
  const readable=official?delysoftAddressParts(official+' '+expected.number)?.query:null;
@@ -58,8 +58,11 @@ export async function resolveSupportedAddress(address:string,call:Call,options:O
  if(requireIde){
   if(!uniqueReview&&normalized.status!=='ambiguous'){trace.reason='unconfirmed_street';return {point:null,trace};}
   await askIde(readable??expected.query);
-  ide=ide.filter(p=>sameIdentity(readable??expected.query,p.query));
+  ide=ide.filter(p=>p.door===expected.number&&(normalized.status==='ambiguous'
+   ?normalized.candidates.some(candidate=>matcher.normalize(p.query).street?.id===candidate.id)
+   :sameIdentity(readable??expected.query,p.query)));
   if(ide.length!==1){trace.reason=normalized.status==='ambiguous'?'ambiguous_street':'ide_not_exact';return {point:null,trace};}
+  if(normalized.status==='ambiguous')sourceId=matcher.normalize(ide[0].query).street?.id;
  }
  async function tryQuery(query:string):Promise<Point|null>{
   query=withDelysoftAddressContext(query,address,false);

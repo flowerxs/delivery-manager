@@ -31,3 +31,9 @@ test('numbered official street names cannot be silently converted to another str
  for(const raw of ['OFICIAL 1 1000 /102','OFICIAL 2 /102','CIRC INT PSJE 502 1000','SBRE DE PASO 6535 1000']){const r=matcher.normalize(raw);assert.notEqual(r.status,'matched',raw);assert.equal(r.door,null);assert.equal(r.suggestedQueries.length,0);assert.ok(r.warnings.length);}
  const letter=mod.createStreetCatalogNormalizer([{id:'letter',name:'CIRC INT SDA P',department:1,locality:'20'}]);assert.equal(letter.normalize('Circ Int Psje 1000').status,'unmatched');
 });
+
+test('a typo in a shortened compound family name is a tentative candidate, never an automatically verified street',()=>{
+ for(const query of ['Ana Monterrozo 2031 /502, esq. Salterain','Ana Monterroso 2031']){const r=matcher.normalize(query);assert.notEqual(r.status,'matched');assert.equal(r.street,null);assert.equal(r.door,'2031');assert.ok(r.candidates.some(c=>c.id==='4551'&&c.reason==='shortened_family_name'));}
+ assert.equal(matcher.sameCatalogDoor('Ana Monterrozo 2031','Ana Monterroso de Lavalleja 2031'),false);
+ const ambiguous=mod.createStreetCatalogNormalizer([{id:'one',name:'ANA MONTERROSO DE LAVALLEJA',department:1,locality:'20'},{id:'two',name:'ANA MONTERROSO DE RIVERA',department:1,locality:'20'}]);assert.equal(ambiguous.normalize('Ana Monterrozo 2031').status,'ambiguous');
+});

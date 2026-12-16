@@ -86,3 +86,11 @@ test('cross streets and an explicit municipality guide lookup without changing t
  assert.equal(support.sameSupportedDoor(query,'Gabriel Pereira 3121, Municipio A, Montevideo'),false);
  assert.equal(support.sameSupportedDoor(query,'Gabriel Pereira 3122, Municipio CH, Montevideo'),false);
 });
+
+test('a shortened compound street name with one typo resolves only after an exact official portal and precise quote agree',async()=>{
+ const raw='Ana Monterrozo 2031, apto. 502, esq. Salterain',exact={query:'Ana Monterroso de Lavalleja 2031, Montevideo',street:'ANA MONTERROSO DE LAVALLEJA',door:'2031',latitude:-34.9011694,longitude:-56.1709888,id:'official'};
+ const p=provider('Ana Monterroso de Lavalleja 2031',undefined,{latitude:exact.latitude,longitude:exact.longitude});
+ const result=await support.resolveSupportedAddress(raw,p.call,{ideLookup:async()=>[exact]});assert.equal(result.point?.zone.fee,95);assert.equal(result.trace.ideExact,true);assert.ok(p.calls[0].args.direccion.includes('2031'));assert.ok(!p.calls[0].args.direccion.includes('502'));
+ for(const ideRows of [[],[{...exact,door:'2032',query:'Ana Monterroso de Lavalleja 2032, Montevideo'}],[{...exact,latitude:-34.8}]]){const q=provider('Ana Monterroso de Lavalleja 2031',undefined,{latitude:exact.latitude,longitude:exact.longitude});assert.equal((await support.resolveSupportedAddress(raw,q.call,{ideLookup:async()=>ideRows})).point,null);}
+ const wrong=provider('Ana Monterroso de Lavalleja 2031','Ana Monterroso de Lavalleja 2032');assert.equal((await support.resolveSupportedAddress(raw,wrong.call,{ideLookup:async()=>[exact]})).point,null);
+});

@@ -32,7 +32,16 @@ function score(input:Name,official:Name):{score:number;reason:string}|null{
  if(input.key===official.key)return !input.kind&&official.kind?{score:.96,reason:'omitted_road_kind'}:{score:1,reason:'exact_name'};
  if(input.compact===official.compact&&input.compact.length>=8)return {score:.98,reason:'word_spacing'};
  const a=input.tokens,b=official.tokens;
+ // A shortened given-name + surname may omit the remaining family name.
+ // Keep this tentative: the resolver requires an exact IDE portal and a matching fresh quote.
+ if(a.length>=2&&b.length>a.length&&b.length-a.length<=2&&a[0]===b[0]&&a[0].length>=3
+  &&a.every(word=>/^[a-z]+$/.test(word))&&b.every(word=>/^[a-z]+$/.test(word))){
+  let edits=0;const prefixMatch=a.every((word,index)=>word===b[index]||(index===a.length-1&&word.length>=6&&oneEdit(word,b[index])&&++edits<=1));
+  if(prefixMatch)return {score:edits?.87:.90,reason:'shortened_family_name'};
+ }
  if(a.at(-1)!==b.at(-1)&&!oneEdit(a.at(-1)!,b.at(-1)!))return null;
+
+
  if(a.length>b.length){const reverse=score(official,input);return reverse?{score:.89,reason:'catalog_short_name'}:null;}
  if(b.length-a.length>2)return null;
  let best:{gaps:number;abbreviations:number;edits:number;anchors:number}|null=null;
