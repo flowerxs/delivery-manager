@@ -5,6 +5,7 @@ test('service card exposes verification between order identity and address witho
  const order={id:'fixture-order',order_number:11,customer_name:'Cliente de prueba',delivery_address:'Dirección de prueba 123',delivery_latitude:null,delivery_longitude:null};
  const html=renderToStaticMarkup(React.createElement(Cocina,{servicio:true,pedidos:[order],sugerencias:[],calculando:false,errorCalculo:'',onCalcular(){},onListo:async()=>{}}));
  const header=html.indexOf('service-order-heading'),verify=html.indexOf('aria-label="Verificar dirección del pedido 11"'),address=html.indexOf('class="service-order-address"');assert.ok(header<verify&&verify<address);
+ assert.doesNotMatch(html,/<input[^>]*autofocus/i);assert.match(html,/enterKeyHint="search"|enterkeyhint="search"/i);assert.match(html,/address-verification-body/);
  assert.match(html,/<dialog[^>]*class="service-address-dialog/);assert.match(html,/aria-label="Marcar listo el pedido 11/);
  let depth=0;for(const tag of html.matchAll(/<\/?button\b[^>]*>/g)){depth+=tag[0].startsWith('</')?-1:1;assert.ok(depth>=0&&depth<=1,'buttons must be independent controls');}assert.equal(depth,0);
 });

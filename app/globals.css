@@ -731,3 +731,30 @@ html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
 .cashbox-dialog button:disabled { opacity: .5; cursor: default; }
 
 .service-mode.is-active .kitchen-order-card.kitchen-service-card.is-located { grid-template-rows: 24px minmax(24px,1fr) 44px; }
+
+/* Address verification remains inside the visible tablet area above a touch keyboard. */
+.service-address-dialog { position: fixed; inset: auto; box-sizing: border-box; max-width: none; width: min(512px,calc(100vw - 16px)); max-height: calc(100dvh - 16px); margin: auto; padding: 0; overflow: hidden; }
+.service-address-dialog[open] { display: flex; flex-direction: column; }
+.address-verification-heading { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 8px; padding: 8px 12px 0 16px; }
+.address-verification-heading h2 { font-size: 18px; font-weight: 750; }
+.address-verification-heading button { min-height: 44px; min-width: 44px; border-radius: 10px; font-size: 24px; }
+.address-verification-search { flex: 0 0 auto; padding: 6px 16px 10px; }
+.address-verification-search label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 650; }
+.address-verification-search > div { display: flex; gap: 8px; }
+.address-verification-search input { flex: 1; min-width: 0; min-height: 48px; padding: 8px 10px; border: 1px solid var(--ronda-border,#D6C6D8); border-radius: 12px; font-size: 16px; background: var(--background,#FAF7F1); color: var(--foreground,#3A0F3D); }
+.address-verification-search button { min-height: 44px; padding: 8px 12px; border-radius: 12px; background: #FF8F7A; color: #3A0F3D; font-size: 14px; font-weight: 700; }
+.address-verification-body { flex: 1 1 auto; min-height: 0; padding: 0 16px 12px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.address-ticket { font-size: 12px; }
+.address-ticket summary { display: flex; align-items: center; min-height: 36px; cursor: pointer; }
+.address-ticket p { overflow-wrap: anywhere; }
+.address-verification-help { margin-top: 4px; font-size: 12px; opacity: .8; }
+.address-verification-results { display: grid; gap: 8px; margin-top: 10px; }
+.address-verification-results button { min-height: 56px; width: 100%; padding: 10px 12px; border: 1px solid var(--ronda-border,#D6C6D8); border-radius: 12px; background: var(--background,#FAF7F1); color: inherit; text-align: left; }
+.address-verification-results strong,.address-verification-results span { display: block; white-space: normal; overflow-wrap: anywhere; }
+.address-verification-results strong { font-size: 14px; }
+.address-verification-results span { margin-top: 3px; font-size: 12px; opacity: .8; }
+.address-verification-keyboard { flex: 0 0 auto; padding: 6px 16px 10px; border-top: 1px solid var(--ronda-border,#D6C6D8); }
+.address-verification-keyboard button { width: 100%; min-height: 44px; padding: 8px; border: 1px solid #B794F4; border-radius: 12px; font-size: 14px; font-weight: 650; }
+.service-address-dialog[data-compact-viewport] .address-verification-help,.service-address-dialog[data-compact-viewport] .address-ticket { display: none; }
+.service-address-dialog[data-compact-viewport] .address-verification-heading h2 { font-size: 16px; }
+.service-address-dialog button:disabled { opacity: .5; cursor: default; }

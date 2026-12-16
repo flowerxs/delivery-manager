@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import {fitDialogToVisibleViewport} from "../../utils/dialog-visible-viewport";
 import { createClient } from "../../utils/supabase/client";
 import { delysoftAddressParts, sameDelysoftDoor } from "../../utils/delysoft-address";
 
@@ -8,8 +9,12 @@ type Suggestion = { placeId: string; label: string; detail: string };
 export default function VerificarDireccionDelysoft({ id, address, number, compacto = false, disabled = false }: { id: string; address: string; number: string; compacto?: boolean; disabled?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [editing,setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => { const element=dialog.current; if(open) { if(element&&!element.open)element.showModal(); } else element?.close(); },[open]);
+  useEffect(()=>{if(open&&dialog.current)return fitDialogToVisibleViewport(dialog.current);},[open]);
   const originalDoor = delysoftAddressParts(address)?.number;
   const originalQuery = delysoftAddressParts(address)?.query ?? address.replace(/^\s*\[entrega\]\s*/i, "");
   const [query, setQuery] = useState(originalQuery);
@@ -84,24 +89,24 @@ export default function VerificarDireccionDelysoft({ id, address, number, compac
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" disabled={disabled} aria-label={`Verificar dirección del pedido ${number}`} onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setOpen(true); }} className={compacto?"service-verify-address":"min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold"}>Verificar dirección</button>
-    <dialog ref={dialog} onCancel={event => { if(busy)event.preventDefault(); else {setOpen(false);setSearching(false);} }} aria-labelledby={titleId} className="service-address-dialog m-auto max-h-[85svh] w-[min(512px,calc(100%_-_32px))] overflow-auto rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] p-5 text-[#3A0F3D] backdrop:bg-black/60">
-      <div className="flex items-center justify-between gap-4"><h2 id={titleId} className="text-xl font-bold">Ubicar pedido #{number}</h2><button type="button" onClick={() => {setOpen(false);setSearching(false);}} aria-label="Cerrar verificación" className="min-h-12 min-w-12 text-2xl">×</button></div>
-      <p className="my-3 break-words text-sm">Ticket: {address}</p>
-      <label className="block font-semibold">Calle y número<input autoFocus value={query} maxLength={180} onChange={(e) => { setQuery(e.target.value); setSearch(null); setSearching(false); }} disabled={busy} className="mt-2 min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3" /></label>
-      <p className="mt-2 text-sm text-[#765E73]">El apartamento y las indicaciones del ticket se conservan. Las correcciones verificadas de calle y puerta se recordarán para próximos pedidos.</p>
-      {(changedBis || noMatchingBis) && <p role="status" className="mt-3">
-        {changedBis ? "Conservá el número bis de la comanda." : "El mapa no ofrece una coincidencia para esta puerta bis."} Si el mostrador confirma la dirección, usá Preparar manualmente en Inicio.
-      </p>}
-      {(busy || searching) && <p role="status" className="mt-3">Buscando la puerta y verificando el envío…</p>}
-      {error && <div className="mt-3">
-        <p role="alert">{error}</p>
-        {canRetry && <button type="button" disabled={busy} className="mt-2 min-h-11 rounded-lg border px-3 font-semibold"
-          onClick={() => { setCanRetry(false); setError(""); setSearch(null); setLookupAttempt(value => value + 1); }}>
-          Reintentar verificación
-        </button>}
-      </div>}
-      <div className="mt-3 space-y-2">{search?.suggestions.map((item) => <button type="button" disabled={busy || changedBis || (expectedDoor?.endsWith(" bis") && !sameDelysoftDoor(query, item.label))} onClick={() => void select(item)} key={item.placeId} className="min-h-14 w-full rounded-xl border border-[#E8DCE7] bg-[#FAF7F1] p-3 text-left"><strong className="block">{item.label}</strong><span className="text-sm text-[#765E73]">{item.detail}</span></button>)}</div>
+    <button type="button" disabled={disabled} aria-label={`Verificar dirección del pedido ${number}`} onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setEditing(false); setOpen(true); }} className={compacto?"service-verify-address":"min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold"}>Verificar dirección</button>
+    <dialog ref={dialog} onCancel={event => { if(busy)event.preventDefault(); else {setOpen(false);setSearching(false);} }} aria-labelledby={titleId} className="service-address-dialog rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] text-[#3A0F3D] backdrop:bg-black/60">
+      <header className="address-verification-heading"><h2 id={titleId}>Ubicar pedido #{number}</h2><button type="button" autoFocus disabled={busy} onClick={() => {setOpen(false);setSearching(false);}} aria-label="Cerrar verificación">×</button></header>
+      <form className="address-verification-search" onSubmit={event=>{event.preventDefault();input.current?.blur();setEditing(false);setLookupAttempt(value=>value+1);}}>
+        <label htmlFor={inputId}>Calle y número</label>
+        <div><input ref={input} id={inputId} type="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} value={query} maxLength={180} onFocus={()=>setEditing(true)} onChange={event=>{setQuery(event.target.value);setSearch(null);setSearching(false);}} disabled={busy}/><button type="submit" disabled={busy||query.trim().length<3}>Buscar</button></div>
+      </form>
+      <div className="address-verification-body">
+        <details className="address-ticket"><summary>Ver dirección del ticket</summary><p>{address}</p></details>
+        <p className="address-verification-help">El apartamento, el BIS y las indicaciones del ticket se conservan.</p>
+        {(changedBis || noMatchingBis) && <p role="status" className="mt-3">
+          {changedBis ? "Conservá el número bis de la comanda." : "El mapa no ofrece una coincidencia para esta puerta bis."} Si el mostrador confirma la dirección, usá Preparar manualmente en Inicio.
+        </p>}
+        {(busy || searching) && <p role="status" className="mt-3">Buscando la puerta y verificando el envío…</p>}
+        {error && <div className="mt-3"><p role="alert">{error}</p>{canRetry && <button type="button" disabled={busy} className="mt-2 min-h-11 rounded-lg border px-3 font-semibold" onClick={()=>{input.current?.blur();setEditing(false);setCanRetry(false);setError("");setSearch(null);setLookupAttempt(value=>value+1);}}>Reintentar verificación</button>}</div>}
+        <div className="address-verification-results">{search?.suggestions.map(item=><button type="button" disabled={busy||changedBis||(expectedDoor?.endsWith(" bis")&&!sameDelysoftDoor(query,item.label))} onClick={()=>{input.current?.blur();setEditing(false);void select(item);}} key={item.placeId}><strong>{item.label}</strong><span>{item.detail}</span></button>)}</div>
+      </div>
+      {editing && <footer className="address-verification-keyboard"><button type="button" onClick={()=>{input.current?.blur();setEditing(false);}}>Ocultar teclado</button></footer>}
     </dialog>
   </>;
 }
