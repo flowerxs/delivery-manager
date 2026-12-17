@@ -758,3 +758,17 @@ html[data-theme="dark"] .address-diagnostic-attempt { border-color:#59415F; }
 .service-address-dialog[data-compact-viewport] .address-verification-help,.service-address-dialog[data-compact-viewport] .address-ticket { display: none; }
 .service-address-dialog[data-compact-viewport] .address-verification-heading h2 { font-size: 16px; }
 .service-address-dialog button:disabled { opacity: .5; cursor: default; }
+
+/* Direct assignment from ready-order cards in service mode. */
+.service-card-assign { min-height: 44px; padding: 8px 14px; border-radius: 10px; background: #FF8F7A; color: #3A0F3D; font-size: 13px; font-weight: 750; cursor: pointer; }
+.service-card-assign:disabled { opacity: .5; cursor: default; }
+.service-mode.is-active .dispatch-order-results { max-height: 220px; }
+.service-courier-dialog { margin: auto; width: min(420px,calc(100% - 24px)); max-height: 85dvh; padding: 0; border: 1px solid #B794F4; border-radius: 20px; color: var(--foreground); background: var(--background); overflow: auto; }
+.service-courier-dialog::backdrop { background: #0009; }
+.service-courier-dialog header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--background); }
+.service-courier-dialog h2 { font-size: 17px; font-weight: 750; }
+.service-courier-dialog header button { min-width: 44px; min-height: 44px; font-size: 24px; }
+.service-card-couriers { display: grid; gap: 8px; padding: 0 12px 12px; }
+.service-card-couriers > button { display: grid; gap: 4px; min-height: 60px; padding: 10px 12px; text-align: left; border: 1px solid #B794F480; border-radius: 12px; cursor: pointer; }
+.service-card-couriers small { font-size: 12px; opacity: .8; }
+.service-card-couriers > button:hover, .service-card-couriers > button:focus-visible { background: #B794F425; outline: 2px solid #B794F4; }

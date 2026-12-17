@@ -21,3 +21,13 @@ test('verification remains visible if either map coordinate is missing',()=>{
  const html=renderToStaticMarkup(React.createElement(Cocina,{servicio:true,pedidos:[order],sugerencias:[],calculando:false,errorCalculo:'',onCalcular(){},onListo:async()=>{}}));assert.match(html,/Verificar dirección del pedido 13/);
  }
 });
+
+const AssignCard=load('app/components/AsignarPedidoTarjeta.tsx').default;
+test('ready-card assignment offers free couriers and couriers still loading, without changing orders during rendering',()=>{
+ const html=renderToStaticMarkup(React.createElement(AssignCard,{number:24,cadetes:[{id:'free',full_name:'Libre'},{id:'loading',full_name:'En local',vuelta:{id:'route',cantidad:2}}],disabled:false,onAssign(){throw Error('Must wait for user selection');}}));
+ assert.match(html,/Asignar pedido 24 a un cadete/);assert.match(html,/Asignar #024/);assert.match(html,/Libre/);assert.match(html,/Sumar a su vuelta · 2 pedidos/);assert.match(html,/<dialog/);assert.doesNotMatch(html,/<input/);
+});
+test('ready-card assignment explains an empty courier list and disables assignment while busy',()=>{
+ const html=renderToStaticMarkup(React.createElement(AssignCard,{number:25,cadetes:[],disabled:true,onAssign(){}}));
+ assert.match(html,/No hay cadetes disponibles en el local/);assert.match(html,/<button[^>]*disabled/);
+});
