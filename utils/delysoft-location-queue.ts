@@ -13,7 +13,7 @@ export async function processDelysoftLocations(db:SupabaseClient,call:Call,resol
   .eq("disposition","imported").eq("orders.fulfillment_type","delivery").is("orders.deleted_at",null)
   .or("delivery_latitude.is.null,delivery_longitude.is.null,delivery_fee.is.null,delivery_zone_id.is.null",{referencedTable:"orders"})
   .in("orders.status",["pending","preparing","ready"]);
- const batch=await query().or(due).order("location_attempted_at",{ascending:true,nullsFirst:true}).order("source_id").limit(3);
+ const batch=await query().eq("delysoft_location_retry_allowed",true).or(due).order("location_attempted_at",{ascending:true,nullsFirst:true}).order("source_id").limit(3);
  if(batch.error)throw new Error("No se pudo consultar la cola de direcciones.");
  let entries=(batch.data??[]) as unknown as Pending[];
  let located=0,failed=0;
@@ -41,7 +41,7 @@ export async function processDelysoftLocations(db:SupabaseClient,call:Call,resol
    }
   }));
  }
- const [pending,runnable]=await Promise.all([query().order("source_id").limit(10),query().or(due).limit(1)]);
+ const [pending,runnable]=await Promise.all([query().order("source_id").limit(10),query().eq("delysoft_location_retry_allowed",true).or(due).limit(1)]);
  if(pending.error||runnable.error)throw new Error("No se pudieron comprobar las direcciones pendientes.");
  const remaining=(pending.data??[]) as unknown as Pending[];
  console.info("[delysoft-location] batch completed",{attempted:entries.length,located,failed,pending:pending.count??remaining.length});

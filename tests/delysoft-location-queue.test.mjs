@@ -3,11 +3,11 @@ import * as address from '../utils/delysoft-address.ts';
 const traceMod={};new Function('require','exports',ts.transpileModule(await readFile('utils/address-attempt-trace.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(()=>address,traceMod);
 const code=ts.transpileModule(await readFile('utils/delysoft-location-queue.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const mod={};new Function('require','exports',code)(name=>name.includes('address-attempt-trace')?traceMod:address,mod);const {processDelysoftLocations}=mod;
-function setup({size=9,markError=false,saveError=false,lookupError=false,unmatchableFirst=false}={}){
+function setup({size=9,markError=false,saveError=false,lookupError=false,unmatchableFirst=false,exhausted=false}={}){
  const rows=Array.from({length:size},(_,i)=>({source_id:i+1,attempted:null,located:false,orders:{id:'o'+i,delysoft_order_number:i+1,delivery_address:i===0&&unmatchableFirst?'Sin dirección':'Test Street '+(100+i),status:'preparing'}}));
  const saved=[],calls=[],filters=[],traces=[];
  const db={from(){return {select(){let due=false,limit=100,conditions=[];const q={eq(k,v){conditions.push([k,v]);return q},is(k,v){conditions.push([k,v]);return q},in(k,v){conditions.push([k,v]);return q},or(value,options){if(!options)due=true;filters.push([value,options]);return q},order(){return q},limit(n){limit=n;return q},then(resolve,reject){
-  const eligible=rows.filter(row=>!row.located&&(!due||!row.attempted));
+  const eligible=rows.filter(row=>!row.located&&(!due||!row.attempted)&&(!conditions.some(([key,value])=>key==="delysoft_location_retry_allowed"&&value===true)||!exhausted));
   assert.ok(conditions.some(([k,v])=>k==='disposition'&&v==='imported'));assert.ok(conditions.some(([k,v])=>k==='orders.status'&&v.includes('ready')&&!v.includes('assigned')));
   return Promise.resolve({data:eligible.slice(0,limit),count:eligible.length,error:null}).then(resolve,reject);
  }};return q;}}},rpc:async(name,args)=>{
@@ -40,3 +40,5 @@ test('two racing screens share one database claim: only one searches and quotes 
 test('lookup, matching and save failures remain distinguishable in the recorded steps',async()=>{
  for(const [options,outcome]of [[{size:1,lookupError:true},'provider_error'],[{size:1,unmatchableFirst:true},'no_match'],[{size:1,saveError:true},'save_rejected']]){const x=setup(options);await processDelysoftLocations(x.db,x.call);assert.equal(x.traces[0].p_outcome,outcome);if(outcome==='provider_error')assert.equal(x.traces[0].p_trace.searches[0].error,'network');if(outcome==='no_match')assert.equal(x.traces[0].p_trace.searches.length,0);}
 });
+
+test('exhausted addresses stay pending but do not trigger lookups or more automatic batches',async()=>{const x=setup({size:2,exhausted:true});const result=await processDelysoftLocations(x.db,x.call,x.resolve);assert.equal(result.located,0);assert.equal(result.pending,2);assert.equal(result.hasMore,false);assert.deepEqual(result.unresolvedNumbers,[1,2]);});

@@ -28,6 +28,9 @@ begin
    and (i.location_attempted_at is null or i.location_attempted_at<v_now-interval '2 minutes')
    and o.fulfillment_type='delivery' and o.deleted_at is null and o.status in ('pending','preparing','ready')
    and (o.delivery_latitude is null or o.delivery_longitude is null or o.delivery_fee is null or o.delivery_zone_id is null)
+
+   and (select count(*) from public.delivery_address_attempts a
+        where a.order_id=o.id and a.input_address=o.delivery_address)<3
   order by i.source_id for update of i skip locked
  loop
   update public.delysoft_order_imports i set location_attempted_at=v_now where i.source_id=v.source_id;
@@ -57,6 +60,19 @@ begin
   alter publication supabase_realtime add table public.delivery_address_attempts;
  end if;
 end;$events$;
+
+-- Computed filter keeps exhausted addresses out of the automatic queue, across devices.
+create or replace function public.delysoft_location_retry_allowed(public.delysoft_order_imports)
+returns boolean language sql stable security definer set search_path='' as $retry$
+ select coalesce(private.current_user_role(),'') in ('admin','operations') and exists(
+  select 1 from public.orders o where o.id=$1.order_id
+  and (select count(*) from public.delivery_address_attempts a
+       where a.order_id=o.id and a.input_address=o.delivery_address)<3
+ );
+$retry$;
+revoke all on function public.delysoft_location_retry_allowed(public.delysoft_order_imports) from public,anon;
+grant execute on function public.delysoft_location_retry_allowed(public.delysoft_order_imports) to authenticated;
+
 notify pgrst,'reload schema';
 commit;
 select to_regprocedure('public.claim_delysoft_location_attempts(bigint[])') is not null as bloqueo_entre_pantallas,
