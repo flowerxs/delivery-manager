@@ -90,7 +90,11 @@ export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): De
     const movements = incluirMovimientos ? order.movimientos ?? [] : [];
     if (!Array.isArray(movements) || movements.length > 200) throw new Error("Delysoft devolvió movimientos no válidos.");
     const address=text(order.direccion_entrega)??"Sin dirección";
-    const notes=typeof order.observaciones==="string"?order.observaciones.trim().slice(0,4000)||null:null;
+    const orderNotes = text(order.observaciones_pedido, 4000);
+    const combinedNotes = text(order.observaciones, 4000);
+    const notes = combinedNotes && orderNotes && !combinedNotes.includes(orderNotes)
+      ? `${orderNotes}\n${combinedNotes}`.slice(0, 4000)
+      : combinedNotes ?? orderNotes;
     const modality=typeof order.modalidad_entrega==="string"?order.modalidad_entrega.trim():null;
     const marker=address.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
     const excludedChannel=order.origen_direccion_entrega==="pedidos_ya"||/\bCADETERIA[\s:–—-]+PYA\b|\bPEDIDOS[\s_-]*YA\b/.test(marker);
@@ -100,7 +104,7 @@ export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): De
       ...(!text(order.direccion_entrega) && text(order.direccion_entrega_dudosa, 180) && !excludedChannel && !isDelysoftPickup(address, modality, notes) && [null, "envio", "sin_clasificar"].includes(modality) ? { doubtfulAddress: text(order.direccion_entrega_dudosa, 180)! } : {}),
       id: String(integer(order.id, "pedido.id")), number: integer(order.numero, "pedido.numero"), revision: integer(order.revision, "pedido.revision"),
       total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
-      ...(Object.hasOwn(order, "observaciones") ? { notes: typeof order.observaciones === "string" ? order.observaciones.trim().slice(0, 4000) || null : null } : {}),
+      ...(Object.hasOwn(order, "observaciones") || Object.hasOwn(order, "observaciones_pedido") ? { notes } : {}),
       ...(Object.hasOwn(order, "modalidad_entrega") ? { modality: text(order.modalidad_entrega, 80) } : {}),
       ...(Object.hasOwn(order, "cadete_id_delysoft") ? { sourceCourierId: typeof order.cadete_id_delysoft === "number" && Number.isSafeInteger(order.cadete_id_delysoft) && order.cadete_id_delysoft >= 0 ? order.cadete_id_delysoft : null } : {}),
       customer: text(order.cliente, 200), phone: text(order.celular, 80) ?? text(order.telefono, 80),
