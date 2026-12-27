@@ -58,3 +58,15 @@ begin
  if (select count(*) from pg_proc where pronamespace='delivery_internal'::regnamespace and prosecdef and not has_function_privilege('anon',oid,'execute') and has_function_privilege('authenticated',oid,'execute'))<>24 then raise exception 'Invalid grants'; end if;
  if (select count(*) from pg_policies where schemaname='public' and policyname like 'staff_combined_%')<>16 then raise exception 'Invalid policies'; end if;
 end $check$;
+
+set local lock_timeout='2s';
+do $shift$
+declare prev text;
+begin
+ select qual into strict prev from pg_policies where schemaname='public' and tablename='courier_shifts' and policyname='staff_combined_select';
+ execute format('alter policy staff_combined_select on public.courier_shifts using ((%s) OR (%s))',prev, (select qual from pg_policies where schemaname='public' and tablename='courier_shifts' and policyname='courier_shifts_operations_manage'));
+end $shift$;
+create policy operations_insert on public.courier_shifts for insert to authenticated with check ((( SELECT private.current_user_role() AS current_user_role) = ANY (ARRAY['admin'::text, 'operations'::text])));
+create policy operations_update on public.courier_shifts for update to authenticated using ((( SELECT private.current_user_role() AS current_user_role) = ANY (ARRAY['admin'::text, 'operations'::text]))) with check ((( SELECT private.current_user_role() AS current_user_role) = ANY (ARRAY['admin'::text, 'operations'::text])));
+create policy operations_delete on public.courier_shifts for delete to authenticated using ((( SELECT private.current_user_role() AS current_user_role) = ANY (ARRAY['admin'::text, 'operations'::text])));
+drop policy courier_shifts_operations_manage on public.courier_shifts;

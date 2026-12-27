@@ -494,6 +494,10 @@ export default function Rutas() {
         if (error.code === error.PERMISSION_DENIED) {
           if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
           watchIdRef.current = null;
+          gpsGeneracionRef.current += 1;
+          seguimiento.current = null;
+          setRutaGpsId(null);
+          void borrarPunto(sesion);
         }
         setGpsActivo(false);
         setGpsIniciando(false);
@@ -590,9 +594,9 @@ export default function Rutas() {
         {gpsMensaje && <p className="mt-2" role="status">{gpsMensaje}</p>}
         {ultimaPosicion?.route_id === ruta.id && <p className="mt-2">Último envío confirmado: {new Date(ultimaPosicion.updated_at).toLocaleTimeString("es-UY")}.</p>}
         <p className="mt-2">El seguimiento requiere mantener esta app visible. Al abrir otra app o bloquear el celular, el navegador puede pausar el GPS.</p>
-        <button type="button" disabled={gpsIniciando || !gpsDisponible} className="mt-3 min-h-14 w-full rounded-xl border border-[#B794F4] px-4 py-3 font-semibold disabled:opacity-50"
-          onClick={() => gpsActivo && rutaGpsId === ruta.id ? void detenerCompartirUbicacion(ruta.id) : iniciarCompartirUbicacion(ruta)}>
-          {gpsIniciando ? "Esperando permiso…" : gpsActivo && rutaGpsId === ruta.id ? "Dejar de compartir ubicación" : "Compartir ubicación"}
+        <button type="button" disabled={rutaGpsId !== ruta.id && (gpsIniciando || !gpsDisponible)} className="mt-3 min-h-14 w-full rounded-xl border border-[#B794F4] px-4 py-3 font-semibold disabled:opacity-50"
+          onClick={() => rutaGpsId === ruta.id ? void detenerCompartirUbicacion(ruta.id) : iniciarCompartirUbicacion(ruta)}>
+          {rutaGpsId === ruta.id ? (gpsIniciando ? "Cancelar ubicación" : "Dejar de compartir ubicación") : "Compartir ubicación"}
         </button>
       </div>}
     />
@@ -719,7 +723,7 @@ export default function Rutas() {
                 {rutas.map((ruta) => {
                   const pedidosRuta = [...(ruta.route_orders ?? [])].sort((a, b) => a.stop_number - b.stop_number).map((item) => item.orders).filter((pedido): pedido is PedidoRuta => Boolean(pedido));
                   const todosEntregados = pedidosRuta.length > 0 && pedidosRuta.every((pedido) => pedido.status === "delivered");
-                  const compartiendoEstaRuta = gpsActivo && rutaGpsId === ruta.id;
+                  const compartiendoEstaRuta = rutaGpsId === ruta.id;
                   return (
                     <article key={ruta.id} className="min-w-0 rounded-xl border border-[#E8DCE7] bg-[#FFFFFF] p-2 sm:rounded-2xl sm:p-6">
                       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">{esOperaciones ? `Cadete: ${nombreCadete(ruta.courier_id)}` : "Tu vuelta"}</h3><span className="rounded-full bg-[#FAF7F1] px-3 py-1 text-sm text-[#3A0F3D]">{estadoLegible(ruta.status)}</span></div>
@@ -736,7 +740,7 @@ export default function Rutas() {
                           {!compartiendoEstaRuta ? (
                             <button type="button" disabled={gpsIniciando || !gpsDisponible} onClick={() => iniciarCompartirUbicacion(ruta)} className="mt-3 w-full rounded-lg bg-[#FF8F7A] px-4 py-3 font-semibold text-[#3A0F3D] disabled:opacity-50">{gpsIniciando ? "Esperando permiso del teléfono…" : "Compartir ubicación con el local"}</button>
                           ) : (
-                            <button type="button" disabled={gpsIniciando} onClick={() => void detenerCompartirUbicacion(ruta.id)} className="mt-3 w-full rounded-lg border border-amber-300 px-4 py-3 font-medium text-amber-200 disabled:opacity-50">Dejar de compartir ubicación</button>
+                            <button type="button" onClick={() => void detenerCompartirUbicacion(ruta.id)} className="mt-3 w-full rounded-lg border border-amber-300 px-4 py-3 font-medium text-amber-200 disabled:opacity-50">Dejar de compartir ubicación</button>
                           )}
                         </div>
                       )}
