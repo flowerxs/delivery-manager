@@ -1,8 +1,8 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
 import type {DelysoftCashbox,CashboxStatus} from './delysoft-cashbox';
-export type CashboxRow={revision:number;initialized:boolean;state:string;pending_event:string|null;source_version:string|null;checked_at:string|null};
+export type CashboxRow={revision:number;initialized:boolean;state:string;pending_event:string|null;source_version:string|null;checked_at:string|null;rebuild_after:string|null};
 export async function loadCashboxState(db:SupabaseClient):Promise<CashboxRow|null>{
- const {data,error}=await db.from('delysoft_cashbox_state').select('revision,initialized,state,pending_event,source_version,checked_at').eq('local','MISUSHI_MVD').maybeSingle();
+ const {data,error}=await db.from('delysoft_cashbox_state').select('revision,initialized,state,pending_event,source_version,checked_at,rebuild_after').eq('local','MISUSHI_MVD').maybeSingle();
  if(error){if(['42P01','PGRST205'].includes(error.code))return null;throw new Error('No se pudo consultar el estado compartido de caja.');}
  return data;
 }

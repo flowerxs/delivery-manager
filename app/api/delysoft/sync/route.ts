@@ -49,13 +49,13 @@ export async function POST(request: Request) {
       throw new Error("closure");
     }
     // Request filters are fixed on the server. Never trust a client-supplied list or date.
-    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead ? undefined : (cashboxRow?.initialized&&(cashboxRow.state==="cerrada"||cashboxRow.pending_event)?cashboxRow.source_version:state.version) ?? undefined, closure?.closed_at ?? undefined);
+    const snapshot = await readDelysoftLive(callWithinBudget, undefined, fullRead || cashboxRow?.rebuild_after ? undefined : (cashboxRow?.initialized&&(cashboxRow.state==="cerrada"||cashboxRow.pending_event)?cashboxRow.source_version:state.version) ?? undefined, closure?.closed_at ?? undefined);
     const cashbox=await observeCashbox(db,snapshot.cashbox,snapshot.version,cashboxRow);
     if(cashbox.blocked||cashbox.changed||cashbox.retry)return Response.json({enabled:true,sourceReadAt:new Date().toISOString(),version:snapshot.version,capturedAt:snapshot.capturedAt,dataVersion:await dataVersion(),cashbox,unchanged:false,imported:0,updated:0,excluded:0},{headers});
     const age = Date.now() - Date.parse(snapshot.capturedAt);
-    const unchanged = snapshot.version === state.version;
+    const unchanged = snapshot.version === state.version && !cashboxRow?.rebuild_after;
     if (snapshot.invalidOrderNumbers) console.warn("[delysoft-sync] orders without valid numbers", { count: snapshot.invalidOrderNumbers });
-    const missingAddresses = missingDeliveryAddresses(snapshot.orders);
+    const missingAddresses = missingDeliveryAddresses(snapshot.orders.filter(order => order.cashboxOrderState !== "holding"));
     const addressIssues = fullRead || !unchanged ? {
       missingAddressCount: missingAddresses.length,
       missingAddressNumbers: missingAddresses.slice(0, 10).map(order => order.number),
@@ -65,16 +65,22 @@ export async function POST(request: Request) {
     // A full read also enriches observations on tickets already imported at this revision.
     // Never replay stale snapshots just to backfill metadata.
     const refreshObservations = fullRead && age <= 15 * 60000 && snapshot.orders.some(order => Object.hasOwn(order, "notes") || !!order.doubtfulAddress || !!order.sourcePoint);
-    const { data: result, error } = (age>15*60000 || (unchanged && !refreshObservations)) ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc("import_delysoft_orders", {
+    const turn = snapshot.cashbox?.state === "abierta" ? snapshot.cashbox.turn : null;
+    const { data: result, error } = (age>15*60000 || (unchanged && !refreshObservations)) ? { data: { imported: 0, updated: 0, excluded: 0, review: 0 }, error: null } : await db.rpc(turn ? "reconcile_delysoft_cashbox_orders" : "import_delysoft_orders", {
       // The existing orders table requires a non-null phone. Missing contact stays empty,
       // not a made-up number; this also works with the SQL already installed by the store.
-      p_orders: snapshot.orders.map((order) => ({ ...order, phone: order.phone ?? "" })), p_version: snapshot.version, p_captured_at: snapshot.capturedAt,
+      p_orders: snapshot.orders.filter(order => turn || order.cashboxOrderState !== "holding").map((order) => ({ ...order, phone: order.phone ?? "" })), p_version: snapshot.version, p_captured_at: snapshot.capturedAt,
       p_expected_closure: closure?.id ?? null,
+      ...(turn ? { p_turn: turn, p_metadata_complete: snapshot.cashboxMetadataComplete === true } : {}),
     });
     if (error) {
       console.error("[delysoft-sync] import", { code: error.code, message: error.message });
       throw new Error("import");
     }
+    if (result?.awaitingOrders) return Response.json({
+      code: "PC1_STALE", capturedAt: snapshot.capturedAt,
+      error: "La caja cambió. Esperando una captura completa de pedidos de PC1 para actualizar el despacho.",
+    }, { status: 503, headers });
     if (!unchanged) {
       console.info("[delysoft-sync] import completed", {
         imported: result?.imported ?? 0,

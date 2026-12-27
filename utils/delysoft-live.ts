@@ -1,8 +1,8 @@
 import {parseDelysoftCashbox,type DelysoftCashbox} from "./delysoft-cashbox";
 import { isDelysoftPickup, delysoftPositiveInteger, parseDelysoftDemo, type DelysoftDemoOrder } from "./delysoft-demo";
 
-export type LiveOrder = DelysoftDemoOrder & { date: string; previousSourceIds?: string[] };
-export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number; cashbox?: DelysoftCashbox };
+export type LiveOrder = DelysoftDemoOrder & { date: string; previousSourceIds?: string[]; cashboxOrderState?: "active" | "holding"; cashboxOrderId?: number; cashboxReentered?: boolean };
+export type LiveSnapshot = { version: string; capturedAt: string; orders: LiveOrder[]; invalidOrderNumbers?: number; cashboxMetadataComplete?: boolean; cashbox?: DelysoftCashbox };
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
 class SnapshotChanged extends Error {
@@ -58,6 +58,8 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
   const cutoff = closedAt ? Date.parse(closedAt) : Number.NEGATIVE_INFINITY;
   let invalidOrderNumbers = 0;
   let cashbox:DelysoftCashbox|undefined;
+  const held = new Map<string, LiveOrder>();
+  let cashboxMetadataComplete = true;
   const cursors = new Set<string>();
   let cursor: string | null = null, version = "", capturedAt = "";
   for (let count = 0; count < 20; count++) {
@@ -78,7 +80,21 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
     if (raw.modo !== "vivo") throw new Error("PC1 todavía no ofrece una lectura disponible.");
     // An absent or malformed display number must not stop the rest of this snapshot.
     // Keep malformed envelopes under strict validation and never fabricate a number.
+    if (Array.isArray(raw.pedidos) && raw.pedidos.length <= 50 && raw.estado !== "sin_cambios") {
+      for (const entry of raw.pedidos) {
+        if (!entry || typeof entry !== "object" || entry.estado_caja_pedido !== "en_espera") continue;
+        const id = delysoftPositiveInteger(entry.id);
+        const revision = delysoftPositiveInteger(entry.revision);
+        if (id === null || revision === null || held.has(String(id))) throw new SnapshotChanged();
+        held.set(String(id), {
+          id: String(id), revision, number: 0, date: "", total: 0, address: "",
+          customer: null, phone: null, cancelled: false, returned: false, creditNote: false,
+          movements: [], cashboxOrderState: "holding",
+        });
+      }
+    }
     const originals = Array.isArray(raw.pedidos) && raw.pedidos.length <= 50 ? raw.pedidos.filter(order => {
+      if (raw.estado !== "sin_cambios" && order?.estado_caja_pedido === "en_espera") return false;
       if (!order || typeof order !== "object" || Array.isArray(order) || delysoftPositiveInteger(order.numero) !== null) return true;
       const date = order.fecha_local;
       const timestamp = typeof date === "string" && date.startsWith(`${day}T`) ? Date.parse(`${date}-03:00`) : NaN;
@@ -98,12 +114,27 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
     for (const [i, order] of page.orders.entries()) {
       const date = validOrders[i].fecha_local;
       if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(date) || !Number.isFinite(Date.parse(`${date}-03:00`))) throw new Error("Fecha del pedido no válida.");
-      if (!date.startsWith(`${day}T`)) continue;
+      const state = validOrders[i].estado_caja_pedido;
+      const box = validOrders[i].caja_pedido as { id?: unknown; turno?: unknown } | null;
+      const boxId = delysoftPositiveInteger(box?.id);
+      const currentTurn = cashbox?.state === "abierta" ? cashbox.turn : null;
+      const hasBox = (state === "en_caja" || state === "reingresado") &&
+        boxId !== null && (box?.turno === "mediodia" || box?.turno === "nocturna");
+      if (!date.startsWith(`${day}T`) && !(state === "reingresado" && hasBox && box?.turno === currentTurn)) continue;
+      if (!hasBox) cashboxMetadataComplete = false;
+      const cashboxOrderState = hasBox && currentTurn
+        ? (box?.turno === currentTurn ? "active" : "holding")
+        : undefined;
       const previous = orders.get(order.id);
-      if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date, previousSourceIds: previousSourceIds(validOrders[i]) });
+      if (!previous || previous.revision < order.revision) orders.set(order.id, { ...order, date, cashboxOrderState, ...(state === "reingresado" ? { cashboxReentered: true } : {}), ...(boxId !== null ? { cashboxOrderId: boxId } : {}), previousSourceIds: previousSourceIds(validOrders[i]) });
     }
     cursor = page.nextCursor;
-    if (!cursor) return { version, capturedAt, orders: [...orders.values()], invalidOrderNumbers, ...(cashbox?{cashbox}:{}) };
+    if (!cursor) {
+      if ([...held.keys()].some(id => orders.has(id))) throw new SnapshotChanged();
+      return { version, capturedAt, orders: [...orders.values(), ...held.values()],
+        invalidOrderNumbers, cashboxMetadataComplete: cashboxMetadataComplete && !invalidOrderNumbers,
+        ...(cashbox ? { cashbox } : {}) };
+    }
     if (cursors.has(cursor)) throw new Error("Delysoft repitió una página.");
     cursors.add(cursor);
   }

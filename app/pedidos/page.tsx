@@ -183,9 +183,9 @@ export default function Pedidos() {
       }
       const desde = pagina * porPagina;
       const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at,delysoft_address_pending");
-      const contar = () => supabase.from("orders").select("id", { count: "exact", head: true });
+      const contar = () => supabase.from("orders").select("id", { count: "exact", head: true }).is("delysoft_hold_at", null);
       const [filas, activos, eliminados, preparando, listos] = await Promise.all([
-        (mostrarEliminados ? consulta.not("deleted_at", "is", null) : consulta.is("deleted_at", null))
+        (mostrarEliminados ? consulta.not("deleted_at", "is", null).is("delysoft_hold_at", null) : consulta.is("deleted_at", null))
           .order("created_at", { ascending: false }).order("id", { ascending: false })
           .range(desde, desde + porPagina - 1),
         contar().is("deleted_at", null),
