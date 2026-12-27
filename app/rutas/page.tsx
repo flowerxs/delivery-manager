@@ -15,6 +15,12 @@ import { withDelysoftNumbers } from "../../utils/order-numbers";
 import { MAX_TRIP_ORDERS } from "../../utils/trip-groups";
 import { retainCurrentTrips, type ActiveTripContext } from "../../utils/current-trip-groups";
 
+function borrarPunto(sesion: { id: string; ruta: string; cadete: string }) {
+  return createClient().from("courier_locations").delete()
+    .eq("courier_id", sesion.cadete).eq("route_id", sesion.ruta).eq("tracking_session", sesion.id)
+    .then(({ error }) => ({ error }));
+}
+
 type PedidoRuta = {
   id: string;
   order_number: number;
@@ -140,7 +146,7 @@ export default function Rutas() {
   const gpsGeneracionRef = useRef(0);
   const envioGpsRef = useRef(false);
   const ultimaPosicionEnviadaRef = useRef<PosicionEnviada | null>(null);
-  const usuarioIdRef = useRef<string | null>(null);
+  const seguimiento = useRef<{ id: string; ruta: string; cadete: string } | null>(null);
   const solicitudOptimizacionRef = useRef(0);
   const primerCalculoRef = useRef(false);
   const asignandoRutaRef = useRef(false);
@@ -166,7 +172,7 @@ export default function Rutas() {
       return false;
     }
     setUsuarioId(auth.user.id);
-    usuarioIdRef.current = auth.user.id;
+
 
     const { data: perfil, error: errorPerfil } = await supabase
       .from("profiles")
@@ -254,10 +260,9 @@ export default function Rutas() {
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
-    const idCadete = usuarioIdRef.current;
-    if (idCadete) {
-      void createClient().from("courier_locations").delete().eq("courier_id", idCadete);
-    }
+    const sesion = seguimiento.current;
+    seguimiento.current = null;
+    if (sesion) void borrarPunto(sesion);
   }, []);
 
   useEffect(() => {
@@ -271,6 +276,9 @@ export default function Rutas() {
       setGpsIniciando(false);
       setRutaGpsId(null);
       setUltimaPosicion(null);
+      const sesion = seguimiento.current;
+      seguimiento.current = null;
+      if (sesion) void borrarPunto(sesion);
       setGpsMensaje("La vuelta o el turno se cerró. Se detuvo el envío de ubicación.");
     }, 0);
     return () => window.clearTimeout(timer);
@@ -428,6 +436,8 @@ export default function Rutas() {
     const supabase = createClient();
     const idCadete = usuarioId;
     const routeId = ruta.id;
+    const sesion = { id: crypto.randomUUID(), ruta: routeId, cadete: idCadete };
+    seguimiento.current = sesion;
     const generacion = ++gpsGeneracionRef.current;
     envioGpsRef.current = false;
     watchIdRef.current = navigator.geolocation.watchPosition(
@@ -447,6 +457,7 @@ export default function Rutas() {
           const { error } = await supabase.from("courier_locations").upsert({
             courier_id: idCadete,
             route_id: routeId,
+            tracking_session: sesion.id,
             latitude,
             longitude,
             accuracy_meters: position.coords.accuracy,
@@ -461,7 +472,7 @@ export default function Rutas() {
             setGpsMensaje(errorTexto(error, "No se pudo enviar la ubicación al local. Se reintentará con la próxima lectura del GPS."));
             return;
           }
-          if (generacion !== gpsGeneracionRef.current) return;
+          if (generacion !== gpsGeneracionRef.current) { await borrarPunto(sesion); return; }
           ultimaPosicionEnviadaRef.current = { latitude, longitude, sentAt: now };
           setGpsActivo(true);
           setGpsIniciando(false);
@@ -495,6 +506,9 @@ export default function Rutas() {
   };
 
   const detenerCompartirUbicacion = async (routeId?: string) => {
+    const sesion = seguimiento.current;
+    if (!sesion || (routeId && sesion.ruta !== routeId)) return;
+    seguimiento.current = null;
     gpsGeneracionRef.current += 1;
     envioGpsRef.current = false;
     if (watchIdRef.current !== null && navigator.geolocation) {
@@ -506,11 +520,8 @@ export default function Rutas() {
     setRutaGpsId(null);
     ultimaPosicionEnviadaRef.current = null;
 
-    if (!usuarioId) return;
-    const supabase = createClient();
-    let consulta = supabase.from("courier_locations").delete().eq("courier_id", usuarioId);
-    if (routeId) consulta = consulta.eq("route_id", routeId);
-    const { error } = await consulta;
+    const { error } = await borrarPunto(sesion);
+    if (seguimiento.current) return;
     if (error) setGpsMensaje(errorTexto(error, "Se detuvo el GPS, pero no se pudo borrar el último punto guardado."));
     else {
       setUltimaPosicion(null);
@@ -520,25 +531,31 @@ export default function Rutas() {
 
   const cambiarEstadoRuta = async (ruta: Ruta, estado: "on_route" | "completed") => {
     setOcupado(true);
-    if (estado === "completed" && esCadete) await detenerCompartirUbicacion(ruta.id);
-    const { error } = await createClient().from("delivery_routes").update({ status: estado }).eq("id", ruta.id);
-    setOcupado(false);
-    if (error) {
-      setMensaje(errorTexto(error, "No se pudo actualizar la vuelta."));
-      return;
-    }
-    await cargarDatos();
+    try {
+      const { data, error } = await createClient().from("delivery_routes").update({ status: estado })
+        .eq("id", ruta.id).eq("courier_id", ruta.courier_id)
+        .eq("status", estado === "completed" ? "on_route" : "assigned").select("id").maybeSingle();
+      if (error) { setMensaje(errorTexto(error, "No se pudo actualizar la vuelta.")); return; }
+      if (data && estado === "completed" && esCadete) await detenerCompartirUbicacion(ruta.id);
+      await cargarDatos();
+      if (!data) setMensaje("La vuelta cambió en otro dispositivo o ya no está disponible. Revisá su estado.");
+    } catch {
+      setMensaje("No se pudo confirmar el estado de la vuelta. Actualizá la pantalla.");
+    } finally { setOcupado(false); }
   };
 
   const marcarEntregado = async (pedido: PedidoRuta) => {
     setOcupado(true);
-    const { error } = await createClient().from("orders").update({ status: "delivered" }).eq("id", pedido.id);
-    setOcupado(false);
-    if (error) {
-      setMensaje(errorTexto(error, "No se pudo marcar el pedido como entregado."));
-      return;
-    }
-    await cargarDatos();
+    try {
+      const { data, error } = await createClient().from("orders").update({ status: "delivered" })
+        .eq("id", pedido.id).eq("status", pedido.status).in("status", ["assigned", "on_route"])
+        .is("deleted_at", null).select("id").maybeSingle();
+      if (error) { setMensaje(errorTexto(error, "No se pudo marcar el pedido como entregado.")); return; }
+      await cargarDatos();
+      if (!data) setMensaje("El pedido cambió en otro dispositivo o ya no está disponible. Revisá su estado.");
+    } catch {
+      setMensaje("No se pudo confirmar la entrega. Actualizá la pantalla.");
+    } finally { setOcupado(false); }
   };
 
   const nombreCadete = (id: string) => cadetes.find((cadete) => cadete.id === id)?.full_name ?? "Cadete";

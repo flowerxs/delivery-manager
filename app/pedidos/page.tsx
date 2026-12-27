@@ -132,20 +132,14 @@ export default function Pedidos() {
     return session.access_token;
   }
 
-  const pedidosActivos = listaPedidos.filter((pedido) => !pedido.eliminado);
-  const pedidosEliminados = listaPedidos.filter((pedido) => pedido.eliminado);
-  const pedidosVisibles = mostrarEliminados ? pedidosEliminados : pedidosActivos;
+  const [totales, setTotales] = useState({ activos: 0, eliminados: 0, preparando: 0, listos: 0 });
+  const totalPedidos = totales.activos;
+  const pedidosEnPreparacion = totales.preparando;
+  const pedidosListos = totales.listos;
   const porPagina = 4;
-  const totalPaginas = Math.max(1, Math.ceil(pedidosVisibles.length / porPagina));
+  const totalPaginas = Math.max(1, Math.ceil((mostrarEliminados ? totales.eliminados : totalPedidos) / porPagina));
   const paginaActual = Math.min(pagina, totalPaginas - 1);
-  const pedidosEnPagina = pedidosVisibles.slice(paginaActual * porPagina, (paginaActual + 1) * porPagina);
-  const totalPedidos = pedidosActivos.length;
-  const pedidosEnPreparacion = pedidosActivos.filter(
-    (pedido) => pedido.estado === "Preparando",
-  ).length;
-  const pedidosListos = pedidosActivos.filter(
-    (pedido) => pedido.estado === "Listo" && !pedido.retira,
-  ).length;
+  const pedidosEnPagina = listaPedidos;
   const puedeGestionarPedidos =
     rolUsuario === "admin" || rolUsuario === "operations";
 
@@ -172,21 +166,38 @@ export default function Pedidos() {
       if (activo) setRolUsuario(perfil?.role ?? null);
     };
 
+    let revision = 0;
     const cargarPedidos = async () => {
+      const actual = ++revision;
       const { data: { session } } = await supabase.auth.getSession();
-      if (!activo) return;
+      if (!activo || actual !== revision) return;
       if (!session?.access_token) {
         setRequiereSesion(true);
         setCargando(false);
         setListaPedidos([]);
+        setTotales({ activos: 0, eliminados: 0, preparando: 0, listos: 0 });
         return false;
       }
-      const { data, error } = await supabase
-        .from("orders")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (!activo) return;
+      const desde = pagina * porPagina;
+      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at");
+      const contar = () => supabase.from("orders").select("id", { count: "exact", head: true });
+      const [filas, activos, eliminados, preparando, listos] = await Promise.all([
+        (mostrarEliminados ? consulta.not("deleted_at", "is", null) : consulta.is("deleted_at", null))
+          .order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(desde, desde + porPagina - 1),
+        contar().is("deleted_at", null),
+        contar().not("deleted_at", "is", null),
+        contar().is("deleted_at", null).eq("status", "preparing"),
+        contar().is("deleted_at", null).eq("status", "ready").eq("fulfillment_type", "delivery"),
+      ]);
+      if (!activo || actual !== revision) return false;
+      const data = filas.data;
+      const error = filas.error ?? activos.error ?? eliminados.error ?? preparando.error ?? listos.error;
+      const cantidad = (mostrarEliminados ? eliminados : activos).count;
+      if (cantidad !== null && pagina > 0 && desde >= cantidad) {
+        setPagina(Math.max(0, Math.ceil(cantidad / porPagina) - 1));
+        return false;
+      }
 
       if (error) {
         if (error.code === "42501") {
@@ -203,12 +214,15 @@ export default function Pedidos() {
         return false;
       }
 
+      setTotales({ activos: activos.count ?? 0, eliminados: eliminados.count ?? 0, preparando: preparando.count ?? 0, listos: listos.count ?? 0 });
       setListaPedidos(((data ?? []) as PedidoDeBase[]).map(convertirPedido));
       setMensajeError("");
       setCargando(false);
       return true;
     };
 
+    setListaPedidos([]);
+    setCargando(true);
     void cargarRol();
     void cargarPedidos();
     let ultimoUsuario: string | null | undefined;
@@ -243,7 +257,7 @@ export default function Pedidos() {
       window.removeEventListener("operaciones:actualizar", actualizarManualmente);
       void supabase.removeChannel(canal);
     };
-  }, []);
+  }, [pagina, mostrarEliminados]);
 
   useEffect(() => {
     if (!mostrarFormulario || direccionVerificada || direccion.trim().length < 3) {
@@ -434,10 +448,9 @@ export default function Pedidos() {
       return;
     }
 
-    setListaPedidos((pedidosActuales) => [
-      convertirPedido(data as PedidoDeBase),
-      ...pedidosActuales,
-    ]);
+    setPagina(0);
+    setMostrarEliminados(false);
+    window.dispatchEvent(new Event("operaciones:actualizar"));
     setNombreCliente("");
     setTelefono("");
     setDireccion("");
@@ -667,7 +680,7 @@ export default function Pedidos() {
 
       <section className="orders-panel rounded-2xl border border-[#E8DCE7] bg-[#FFFFFF] p-3 sm:p-6">
         <div className="mb-4 sm:mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold sm:text-xl">{mostrarEliminados ? "Pedidos eliminados" : "Listado de pedidos"}</h2>{puedeGestionarPedidos && <button type="button" onClick={() => { setPagina(0); setMostrarEliminados(!mostrarEliminados); }} className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold">{mostrarEliminados ? "Ver pedidos activos" : `Eliminados (${pedidosEliminados.length})`}</button>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold sm:text-xl">{mostrarEliminados ? "Pedidos eliminados" : "Listado de pedidos"}</h2>{puedeGestionarPedidos && <button type="button" onClick={() => { setPagina(0); setMostrarEliminados(!mostrarEliminados); }} className="min-h-12 rounded-xl border border-[#D6C6D8] px-3 text-sm font-semibold">{mostrarEliminados ? "Ver pedidos activos" : `Eliminados (${totales.eliminados})`}</button>}</div>
           <p className="mt-1 text-sm text-[#765E73] sm:text-sm">
             Pedidos compartidos entre los dispositivos del equipo.
           </p>
@@ -681,7 +694,7 @@ export default function Pedidos() {
             </p>
           )}
           {cargando && <p className="col-span-full text-xs text-[#765E73] sm:text-sm">Cargando pedidos…</p>}
-          {!cargando && pedidosVisibles.length === 0 && !mensajeError && (
+          {!cargando && listaPedidos.length === 0 && !mensajeError && (
             <p className="col-span-full text-xs text-[#765E73] sm:text-sm">{mostrarEliminados ? "No hay pedidos eliminados." : "Todavía no hay pedidos registrados."}</p>
           )}
           {pedidosEnPagina.map((pedido) => (
