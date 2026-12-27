@@ -20,6 +20,7 @@ export type DelysoftDemoOrder = {
   notes?: string | null;
   modality?: string | null;
   sourceCourierId?: number | null;
+  doubtfulAddress?: string;
   sourcePoint?:DelysoftSourcePoint|null; sourcePointStatus?:SourcePointStatus;
   customer: string | null; phone: string | null; cancelled: boolean; returned: boolean;
   creditNote: boolean; movements: DelysoftMovement[];
@@ -96,6 +97,7 @@ export function parseDelysoftDemo(value: unknown, incluirMovimientos = true): De
     const sourceLocation=readDelysoftSourcePoint(order,modality==="envio"&&address!=="Sin dirección"&&!excludedChannel&&!isDelysoftPickup(address,modality,notes));
     return {
       ...sourceLocation,
+      ...(!text(order.direccion_entrega) && text(order.direccion_entrega_dudosa, 180) && !excludedChannel && !isDelysoftPickup(address, modality, notes) && [null, "envio", "sin_clasificar"].includes(modality) ? { doubtfulAddress: text(order.direccion_entrega_dudosa, 180)! } : {}),
       id: String(integer(order.id, "pedido.id")), number: integer(order.numero, "pedido.numero"), revision: integer(order.revision, "pedido.revision"),
       total: amount(order.total), address: text(order.direccion_entrega) ?? "Sin dirección",
       ...(Object.hasOwn(order, "observaciones") ? { notes: typeof order.observaciones === "string" ? order.observaciones.trim().slice(0, 4000) || null : null } : {}),

@@ -17,6 +17,7 @@ type Pedido = {
   retira: boolean;
   eliminado: boolean;
   verificarDireccion: boolean;
+  direccionDudosa: boolean;
   numero: string;
   cliente: string;
   telefono: string;
@@ -39,6 +40,7 @@ type PedidoDeBase = {
   delivery_longitude: number | null;
   zone: string;
   delivery_zone_id: string | null;
+  delysoft_address_pending?: boolean;
   delivery_fee: number | string | null;
   status: string;
   created_at: string;
@@ -72,6 +74,7 @@ function convertirPedido(fila: PedidoDeBase): Pedido {
     id: fila.id,
     retira: fila.fulfillment_type === "pickup",
     eliminado: Boolean(fila.deleted_at),
+    direccionDudosa: fila.delysoft_address_pending === true,
     verificarDireccion: fila.fulfillment_type !== "pickup" && !fila.deleted_at && fila.delysoft_order_number != null && (fila.delivery_latitude == null || fila.delivery_longitude == null || fila.delivery_fee == null),
     numero: String(fila.delysoft_order_number ?? fila.order_number).padStart(3, "0"),
     cliente: fila.customer_name,
@@ -179,7 +182,7 @@ export default function Pedidos() {
         return false;
       }
       const desde = pagina * porPagina;
-      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at");
+      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at,delysoft_address_pending");
       const contar = () => supabase.from("orders").select("id", { count: "exact", head: true });
       const [filas, activos, eliminados, preparando, listos] = await Promise.all([
         (mostrarEliminados ? consulta.not("deleted_at", "is", null) : consulta.is("deleted_at", null))
@@ -717,7 +720,7 @@ export default function Pedidos() {
               </div>
 
               <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-3">
-                {puedeGestionarPedidos && !pedido.eliminado && pedido.verificarDireccion && !["Asignado", "En camino", "Entregado"].includes(pedido.estado) && <VerificarDireccionDelysoft id={pedido.id} address={pedido.direccion} number={pedido.numero} />}
+                {puedeGestionarPedidos && !pedido.eliminado && pedido.verificarDireccion && !["Asignado", "En camino", "Entregado"].includes(pedido.estado) && <VerificarDireccionDelysoft id={pedido.id} address={pedido.direccion} number={pedido.numero} dudosa={pedido.direccionDudosa} />}
                 <span className="rounded-full bg-[#F3EAF3] px-2 py-1 text-sm text-[#3A0F3D] sm:px-3 sm:text-sm">
                   {pedido.eliminado ? "Eliminado" : pedido.estado === "Listo" && pedido.retira ? "Listo para retirar" : pedido.estado}
                 </span>

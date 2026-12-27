@@ -6,7 +6,7 @@ import { createClient } from "../../utils/supabase/client";
 import { delysoftAddressParts, sameDelysoftDoor } from "../../utils/delysoft-address";
 
 type Suggestion = { placeId: string; label: string; detail: string };
-export default function VerificarDireccionDelysoft({ id, address, number, compacto = false, disabled = false }: { id: string; address: string; number: string; compacto?: boolean; disabled?: boolean }) {
+export default function VerificarDireccionDelysoft({ id, address, number, compacto = false, disabled = false, dudosa = false }: { id: string; address: string; number: string; compacto?: boolean; disabled?: boolean; dudosa?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const inputId = useId();
@@ -34,7 +34,7 @@ export default function VerificarDireccionDelysoft({ id, address, number, compac
           if (!session) throw new Error("Volvé a iniciar sesión.");
           if (controller.signal.aborted) return;
           setSearch(null); setError(""); setCanRetry(false); setSearching(true);
-          const revisandoTicket = query.trim() === originalQuery && Boolean(delysoftAddressParts(address));
+          const revisandoTicket = !dudosa && query.trim() === originalQuery && Boolean(delysoftAddressParts(address));
           const response = await fetch("/api/misushi-address", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({
             action: revisandoTicket ? "resolve" : "search",
             query: revisandoTicket && address.trim().length <= 180 ? address.trim() : query.trim(),
@@ -61,7 +61,7 @@ export default function VerificarDireccionDelysoft({ id, address, number, compac
       })();
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, query, id, address, originalQuery, lookupAttempt]);
+  }, [open, query, id, address, originalQuery, lookupAttempt, dudosa]);
   const expectedDoor = delysoftAddressParts(query)?.number;
   const changedBis = Boolean(originalDoor?.endsWith(" bis") && originalDoor !== expectedDoor);
   const noMatchingBis = Boolean(expectedDoor?.endsWith(" bis") && search?.suggestions.length
@@ -89,7 +89,7 @@ export default function VerificarDireccionDelysoft({ id, address, number, compac
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" disabled={disabled} aria-label={`Verificar dirección del pedido ${number}`} onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setEditing(false); setOpen(true); }} className={compacto?"service-verify-address":"min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold"}>Verificar dirección</button>
+    <button type="button" disabled={disabled} aria-label={`Verificar dirección del pedido ${number}`} onClick={() => { setQuery(originalQuery); setSearch(null); setError(""); setCanRetry(false); setEditing(false); setOpen(true); }} className={compacto?"service-verify-address":"min-h-12 rounded-xl border border-[#FF8F7A] px-3 py-2 font-semibold"}>{dudosa ? "Confirmar dirección dudosa" : "Verificar dirección"}</button>
     <dialog ref={dialog} onCancel={event => { if(busy)event.preventDefault(); else {setOpen(false);setSearching(false);} }} aria-labelledby={titleId} className="service-address-dialog rounded-3xl border border-[#E8DCE7] bg-[#FFFFFF] text-[#3A0F3D] backdrop:bg-black/60">
       <header className="address-verification-heading"><h2 id={titleId}>Ubicar pedido #{number}</h2><button type="button" autoFocus disabled={busy} onClick={() => {setOpen(false);setSearching(false);}} aria-label="Cerrar verificación">×</button></header>
       <form className="address-verification-search" onSubmit={event=>{event.preventDefault();input.current?.blur();setEditing(false);setLookupAttempt(value=>value+1);}}>
