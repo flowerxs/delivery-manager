@@ -18,6 +18,7 @@ type Pedido = {
   eliminado: boolean;
   verificarDireccion: boolean;
   direccionDudosa: boolean;
+  reingresado: boolean;
   numero: string;
   cliente: string;
   telefono: string;
@@ -41,6 +42,7 @@ type PedidoDeBase = {
   zone: string;
   delivery_zone_id: string | null;
   delysoft_address_pending?: boolean;
+  delysoft_order_imports?: { reentered_at: string | null }[];
   delivery_fee: number | string | null;
   status: string;
   created_at: string;
@@ -74,6 +76,7 @@ function convertirPedido(fila: PedidoDeBase): Pedido {
     id: fila.id,
     retira: fila.fulfillment_type === "pickup",
     eliminado: Boolean(fila.deleted_at),
+    reingresado: fila.delysoft_order_imports?.some(importacion => importacion.reentered_at !== null) ?? false,
     direccionDudosa: fila.delysoft_address_pending === true,
     verificarDireccion: fila.fulfillment_type !== "pickup" && !fila.deleted_at && fila.delysoft_order_number != null && (fila.delivery_latitude == null || fila.delivery_longitude == null || fila.delivery_fee == null),
     numero: String(fila.delysoft_order_number ?? fila.order_number).padStart(3, "0"),
@@ -182,7 +185,7 @@ export default function Pedidos() {
         return false;
       }
       const desde = pagina * porPagina;
-      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at,delysoft_address_pending");
+      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at,delysoft_address_pending,delysoft_order_imports(reentered_at)");
       const contar = () => supabase.from("orders").select("id", { count: "exact", head: true }).is("delysoft_hold_at", null);
       const [filas, activos, eliminados, preparando, listos] = await Promise.all([
         (mostrarEliminados ? consulta.not("deleted_at", "is", null).is("delysoft_hold_at", null) : consulta.is("deleted_at", null))
@@ -707,6 +710,7 @@ export default function Pedidos() {
             >
               <div>
                 <p className="text-xs font-semibold sm:text-base">Pedido #{pedido.numero}</p>
+                {pedido.reingresado && <p className="text-xs font-semibold text-[#765E73]">Reingresó de espera en Delysoft</p>}
                 {pedidosParaRevisar.includes(Number(pedido.numero)) && <p role="status" className="mt-1 text-sm font-semibold">Cambió después de asignarlo. Revisá la comanda en Delysoft.</p>}
                 <p className="mt-1 break-words text-sm leading-tight text-[#765E73] sm:text-sm">
                   {pedido.cliente} · {pedido.zona}
