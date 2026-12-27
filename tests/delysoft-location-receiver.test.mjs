@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {startDelysoftLocationReceiver} from '../utils/delysoft-location-receiver.ts';
+function fixture(responses,{visible=true,user='staff'}={}){let index=0,requests=0,changed=0,status={};const timers=new Map();const control=startDelysoftLocationReceiver({userId:'staff',getSession:async()=>({user:{id:user},access_token:'token'}),fetch:async function(url){assert.equal(this,globalThis);assert.equal(url,'/api/delysoft/locations');requests++;const data=responses[Math.min(index++,responses.length-1)];return Response.json(data.body??data,{status:data.status??200});},visible:()=>visible,status:value=>{status=value},changed:()=>{changed++},schedule:(fn,delay)=>{const id=Symbol();timers.set(id,{fn,delay});return id},cancel:id=>timers.delete(id)});return {control,timers,get requests(){return requests},get changed(){return changed},get status(){return status},show(){visible=true},async next(){const [id,timer]=timers.entries().next().value;timers.delete(id);timer.fn();await control.refresh();}};}
+test('address batches continue quickly until the backlog finishes, independently of source importing',async()=>{
+ const x=fixture([{located:3,pending:6,hasMore:true},{located:3,pending:3,hasMore:true},{located:3,pending:0,hasMore:false}]);try{await x.control.refresh();assert.equal([...x.timers.values()][0].delay,1000);await x.next();await x.next();assert.equal(x.changed,3);assert.equal(x.status.pending,0);assert.equal([...x.timers.values()][0].delay,15000);}finally{x.control.dispose();}
+});
+test('temporary queue errors recover, one request is shared, and disposed workers cannot restart',async()=>{
+ const x=fixture([{status:503,body:{error:'temporary'}},{located:1,pending:0}]);assert.equal(x.control.refresh(),x.control.refresh());assert.equal(await x.control.refresh(),false);await x.next();assert.equal(x.changed,1);x.control.dispose();assert.equal(x.timers.size,0);await x.control.refresh();assert.equal(x.requests,2);
+});
+test('hidden or wrong-user sessions cannot start address requests',async()=>{
+ const hidden=fixture([{}],{visible:false});await new Promise(resolve=>setImmediate(resolve));assert.equal(hidden.requests,0);hidden.show();hidden.control.resume();await hidden.control.refresh();assert.equal(hidden.requests,1);hidden.control.dispose();
+ const other=fixture([{}],{user:'courier'});assert.equal(await other.control.refresh(),false);assert.equal(other.requests,0);other.control.dispose();
+});

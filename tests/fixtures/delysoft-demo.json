@@ -1,0 +1,43 @@
+{
+  "fuente": "delysoft_pc1",
+  "local": "MISUSHI_MVD",
+  "modo": "demo",
+  "version": "d4ebf51a7e5290c53f2d220721c28ef387faa5b4e6ad4457cadf4dff87a2fe33",
+  "capturado_en": null,
+  "estado": "disponible",
+  "moneda": "UYU",
+  "pedidos": [
+    {
+      "id": 428028,
+      "numero": 70,
+      "fecha_local": "2026-12-01T19:31:57.000",
+      "revision": 2,
+      "total": 1339,
+      "cadete_id_delysoft": 108,
+      "direccion_entrega": "Dirección ficticia 123",
+      "nota_credito": false,
+      "cancelado": false,
+      "devuelto": false,
+      "movimientos": [
+        {
+          "id": 428025,
+          "fecha_local": "2026-12-01T19:31:57.000",
+          "total": 1258,
+          "nota_credito": false,
+          "revision": 1
+        },
+        {
+          "id": 428027,
+          "fecha_local": "2026-12-01T19:37:58.000",
+          "total": -1258,
+          "nota_credito": true,
+          "revision": 1
+        }
+      ],
+      "cliente": "Cliente de prueba",
+      "telefono": "020000000",
+      "celular": "090000000"
+    }
+  ],
+  "siguiente_cursor": null
+}

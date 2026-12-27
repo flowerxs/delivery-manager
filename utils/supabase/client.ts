@@ -1,4 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr";
+import { localSandboxFetch } from "../local-sandbox-fetch";
 
 const fetchWithTimeout: typeof fetch = (input, init) => {
   if (init?.signal || typeof AbortSignal.timeout !== "function") {
@@ -21,6 +22,7 @@ export function createClient() {
   }
 
   return createBrowserClient(supabaseUrl, supabasePublishableKey, {
-    global: { fetch: fetchWithTimeout },
+    global: { fetch: process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_LOCAL_SANDBOX === "1" && typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+      ? localSandboxFetch(fetchWithTimeout, window.location.origin) : fetchWithTimeout },
   });
 }

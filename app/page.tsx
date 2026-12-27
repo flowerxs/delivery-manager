@@ -1,147 +1,42 @@
-import Mapa from "./components/Mapa";
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import DashboardOperaciones from "./components/DashboardOperaciones";
 
 export default function Home() {
+  const [menuCerrado, setMenuCerrado] = useState(false);
+  useEffect(() => {
+    try {
+      // Restore this device's layout preference after hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMenuCerrado(localStorage.getItem("ronda-menu-cerrado") === "true");
+    } catch { /* The menu still works when storage is unavailable. */ }
+  }, []);
+  function alternarMenu() {
+    const next = !menuCerrado;
+    setMenuCerrado(next);
+    try { localStorage.setItem("ronda-menu-cerrado", String(next)); } catch { /* Optional preference. */ }
+  }
   return (
-    <div className="min-h-screen bg-[#101820] text-white">
-      {/* Menú lateral */}
-      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-[#2b3b46] bg-[#17232d] p-6 md:flex">
-        <h1 className="text-xl font-bold tracking-wide">
-          Delivery <span className="text-[#56D6B0]">Manager</span>
-        </h1>
-
-        <p className="mb-8 mt-2 text-xs text-slate-400">
-          GESTIÓN DE DELIVERY
-        </p>
-
+    <div className="flex min-h-screen items-start bg-[#FAF7F1] text-[#3A0F3D]">
+      <aside id="menu-despacho" className={`operations-sidebar sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-[#3A0F3D] bg-[#3A0F3D] p-6 text-[#FAF7F1] ${menuCerrado ? "" : "xl:flex"}`}>
+        <h1 className="text-xl font-bold tracking-wide text-[#FAF7F1]">RONDA</h1>
+        <p className="mt-1 text-xs text-[#E8DCE7]">Cada entrega en su lugar.</p>
+        <p className="mb-8 mt-2 text-xs text-[#E8DCE7]">GESTIÓN DE DELIVERY</p>
         <nav className="space-y-2">
-          <Link
-  href="/"
-  className="block rounded-lg bg-[#25443f] px-4 py-3 font-medium text-[#56D6B0]"
->
-  Dashboard
-</Link>
-          <Link
-  href="/pedidos"
-  className="block rounded-lg px-4 py-3 text-slate-300 hover:bg-[#263640]"
->
-  Pedidos
-</Link>
-         <Link
-  href="/cadetes"
-  className="block rounded-lg px-4 py-3 text-slate-300 hover:bg-[#263640]"
->
-  Cadetes
-</Link>
-  <Link
-  href="/rutas"
-  className="block rounded-lg px-4 py-3 text-slate-300 hover:bg-[#263640]"
->
-  Rutas
-</Link>
-<Link
-  href="/configuracion"
-  className="block rounded-lg px-4 py-3 text-slate-300 hover:bg-[#263640]"
->
-  Configuración
-</Link>
+          <Link href="/" className="block rounded-xl bg-[#B794F4] px-4 py-3 font-semibold text-[#3A0F3D] shadow-sm">Inicio</Link>
+          <Link href="/pedidos" className="block rounded-xl px-4 py-3 text-[#FAF7F1] transition hover:bg-white/10">Pedidos</Link>
+          <Link href="/cadetes" className="block rounded-xl px-4 py-3 text-[#FAF7F1] transition hover:bg-white/10">Cadetes</Link>
+          <Link href="/rutas" className="block rounded-xl px-4 py-3 text-[#FAF7F1] transition hover:bg-white/10">Rutas</Link>
         </nav>
-
-        <div className="mt-auto border-t border-[#2b3b46] pt-5">
-          <p className="text-sm font-medium">Panel de administración</p>
-          <p className="mt-1 text-xs text-slate-400">Versión inicial</p>
-        </div>
+        <Link href="/pedidos" className="mt-auto rounded-full bg-[#FF8F7A] px-4 py-3 text-center font-semibold text-[#3A0F3D] shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">+ Ingresar pedido</Link>
       </aside>
 
-      {/* Contenido principal */}
-      <main className="min-w-0 p-6 md:ml-64 md:p-10">
-        <header className="mb-10">
-          <p className="text-sm text-[#56D6B0]">PANEL PRINCIPAL</p>
-          <h2 className="mt-2 text-3xl font-bold">Dashboard</h2>
-          <p className="mt-2 text-slate-400">
-            Resumen de pedidos y operaciones del delivery.
-          </p>
-        </header>
+      <main className="operations-main min-w-0 flex-1 p-4 pb-24 sm:p-6 sm:pb-24 xl:p-8">
+        <header className="operations-titlebar mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><button type="button" onClick={alternarMenu} aria-expanded={!menuCerrado} aria-controls="menu-despacho" className="hidden min-h-12 items-center gap-2 rounded-xl border border-[#D6C6D8] bg-[#FFFFFF] px-3 text-sm font-semibold xl:inline-flex"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" />{menuCerrado ? <path d="m12 9 3 3-3 3" /> : <path d="m16 9-3 3 3 3" />}</svg>{menuCerrado ? "Mostrar menú" : "Ocultar menú"}</button><h1 className="text-2xl font-bold">Despacho</h1></div><Link href="/pedidos" className="inline-flex min-h-12 items-center rounded-xl bg-[#FF8F7A] px-5 py-3 font-bold text-[#3A0F3D]">+ Pedido</Link></header>
 
-        {/* Indicadores */}
-        <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          <div className="rounded-xl border border-[#2b3b46] bg-[#1D2A35] p-6">
-            <p className="text-sm text-slate-400">Pedidos de hoy</p>
-            <p className="mt-3 text-4xl font-bold">12</p>
-            <p className="mt-2 text-xs text-slate-500">Total registrado</p>
-          </div>
-
-          <div className="rounded-xl border border-[#2b3b46] bg-[#1D2A35] p-6">
-            <p className="text-sm text-slate-400">Pedidos listos</p>
-            <p className="mt-3 text-4xl font-bold text-[#56D6B0]">4</p>
-            <p className="mt-2 text-xs text-slate-500">Esperando cadete</p>
-          </div>
-
-          <div className="rounded-xl border border-[#2b3b46] bg-[#1D2A35] p-6">
-            <p className="text-sm text-slate-400">Cadetes disponibles</p>
-            <p className="mt-3 text-4xl font-bold text-[#75A9FF]">3</p>
-            <p className="mt-2 text-xs text-slate-500">Listos para salir</p>
-          </div>
-        </section>
-
- {/* Mapa de pedidos */}
-        <section className="mt-8 rounded-xl border border-[#2b3b46] bg-[#1D2A35] p-6">
-          <div className="mb-5">
-            <h3 className="text-lg font-semibold">Mapa de pedidos</h3>
-            <p className="mt-1 text-sm text-slate-400">
-              Ubicación y estado de los pedidos.
-            </p>
-          </div>
-
-          <Mapa pedidoSeleccionado={null} />
-        </section>
-
-        {/* Pedidos recientes */}
-        <section className="mt-8 rounded-xl border border-[#2b3b46] bg-[#1D2A35] p-6">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold">Pedidos recientes</h3>
-              <p className="mt-1 text-sm text-slate-400">
-                Seguimiento de los últimos pedidos.
-              </p>
-            </div>
-            <span className="rounded-lg bg-[#263640] px-3 py-2 text-xs text-slate-300">
-              Datos de ejemplo
-            </span>
-          </div>
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-[#2b3b46] pb-4">
-              <div>
-                <p className="font-medium">Pedido #001</p>
-                <p className="mt-1 text-sm text-slate-400">Pocitos</p>
-              </div>
-              <span className="rounded-full bg-[#25443f] px-3 py-1 text-xs text-[#56D6B0]">
-                Listo
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between border-b border-[#2b3b46] pb-4">
-              <div>
-                <p className="font-medium">Pedido #002</p>
-                <p className="mt-1 text-sm text-slate-400">Centro</p>
-              </div>
-              <span className="rounded-full bg-[#493d27] px-3 py-1 text-xs text-amber-300">
-                Preparando
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">Pedido #003</p>
-                <p className="mt-1 text-sm text-slate-400">Cordón</p>
-              </div>
-              <span className="rounded-full bg-[#263b55] px-3 py-1 text-xs text-[#75A9FF]">
-                En camino
-              </span>
-            </div>
-          </div>
-        </section>
+        <DashboardOperaciones />
       </main>
     </div>
   );

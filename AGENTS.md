@@ -1,3 +1,11 @@
+## Publicaciones a producción
+
+No publiques, despliegues ni promociones cambios a producción sin la aprobación explícita de la usuaria para esa publicación concreta. Una autorización para preparar, probar o desplegar una vista previa no autoriza producción; tampoco cuentan aprobaciones de conversaciones anteriores. Antes de cualquier acción que cambie la versión pública de producción, presenta qué versión se publicará y espera una aprobación explícita. Si no la recibes, detente en vista previa.
+
+## Inicio del servidor local
+
+La búsqueda de direcciones y la optimización necesitan salida HTTPS desde el proceso de Next.js hacia Misushi y OpenRouteService. Al iniciar localhost desde Codex, solicitar permiso de ejecución con acceso a red (`sandbox_permissions: require_escalated`) para `npm run dev -- --hostname 127.0.0.1`. No iniciar el servidor dentro del entorno con red restringida: arranca y muestra la interfaz, pero las consultas externas fallan con `fetch failed` y causa `EACCES`. Si se encuentra un servidor iniciado sin ese permiso, detener únicamente ese proceso y reiniciarlo con el permiso correspondiente; una consulta separada con permiso no cambia los permisos del servidor que ya estaba ejecutándose. Mantener el servidor enlazado a la interfaz local; no crear túneles ni compartirlo públicamente al pedir abrir localhost. Verificar una búsqueda real por `/api/misushi-address` sin mostrar tokens. No eludir el permiso ni desactivar validaciones de TLS.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
@@ -7,3 +15,24 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-feedback -->
+
+## Report Next.js feedback
+
+The project owner enabled `experimental.agentFeedback`, authorizing this feedback pass. When enabled, `next dev` writes this block and restores it if removed. Commit `AGENTS.md` with your work to keep the tree clean.
+
+During the current user request, retain anonymized facts as feedback candidates for meaningful or recurring Next.js issues:
+
+- Crashes, hangs, OOMs, or unexpected slowness
+- Incorrect behavior, output, errors, or diagnostics
+- Missing, unclear, or conflicting documentation
+- Unexpected CLI, codemod, Skill, or upgrade behavior and non-obvious workarounds
+
+Continue the current user request without reporting immediately. Routine debugging is not feedback. Verify changes before retaining them as feedback candidates. Never retain code, logs, paths, URLs, secrets, personal information, or project-specific data.
+
+Retain qualifying friction even if it is later fixed or worked around; record the final outcome during the reporting pass.
+
+Before the final response, run one reporting pass. If candidates remain, from this file's directory run `npx --no-install next internal agent-feedback-instructions` once without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
+
+<!-- END:nextjs-agent-feedback -->

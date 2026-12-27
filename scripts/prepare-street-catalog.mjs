@@ -1,0 +1,8 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';import {createHash} from 'node:crypto';
+const source='https://intgis.montevideo.gub.uy/sit/tmp/mdg_nombres_vias.txt';
+const input=process.argv[2];if(!input)throw new Error('Indicá un archivo TXT oficial local; esta herramienta no descarga datos ni modifica producción.');
+const bytes=await readFile(input),text=bytes.toString('utf8');if(text.includes('\uFFFD')||/^\s*</.test(text))throw new Error('El recurso no es un catálogo TXT UTF-8 válido.');
+const lines=text.trim().split(/\r?\n/),rows=lines.map(l=>l.split('\t'));if(rows.some(r=>r.length<4||!/^\d+$/.test(r[0])||!/^\d+$/.test(r[2])||!/^\d+$/.test(r[3])))throw new Error('Cambió el formato del catálogo: revisar antes de importar.');
+const streets=rows.filter(r=>r[2]==='1').map(r=>({id:r[0],name:r[1].trim(),department:1,locality:r[3]})).sort((a,b)=>Number(a.id)-Number(b.id));
+if(streets.length<1000||new Set(streets.map(r=>r.id)).size!==streets.length||streets.some(r=>!r.name))throw new Error('Catálogo incompleto o con identificadores repetidos.');
+const output={source,reference:'https://catalogodatos.gub.uy/dataset/intendencia-montevideo-nomenclator-de-calles-de-montevideo-y-area-metropolitana',retrievedAt:new Date().toISOString(),sha256:createHash('sha256').update(bytes).digest('hex'),scope:'Montevideo department 1; names only, no doors or coordinates',sourceRows:rows.length,streets};await mkdir('data',{recursive:true});await writeFile('data/montevideo-streets.json',JSON.stringify(output,null,2)+'\n');console.log(JSON.stringify({sourceRows:rows.length,montevideoStreets:streets.length,sha256:output.sha256}));

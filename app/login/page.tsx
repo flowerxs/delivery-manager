@@ -31,7 +31,8 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.assign("/");
+      const destination=new URL(window.location.href).searchParams.get("next");
+      window.location.assign(destination==="/supervision"?destination:"/");
     } catch (error) {
       const detalle = error instanceof Error ? error.message : "Error desconocido";
       setError(
@@ -45,14 +46,14 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#101820] px-5 text-white">
-      <section className="w-full max-w-md rounded-2xl border border-[#2b3b46] bg-[#1D2A35] p-8 shadow-xl">
-        <p className="text-sm font-semibold tracking-wide text-[#56D6B0]">
-          DELIVERY MANAGER
+    <main className="flex min-h-screen items-center justify-center bg-[#FAF7F1] px-5 py-10 text-[#3A0F3D]">
+      <section className="w-full max-w-md rounded-[2rem] border border-[#E8DCE7] bg-[#FFFFFF] p-7 shadow-[0_24px_70px_-35px_rgba(58,15,61,0.55)] sm:p-9">
+        <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#FF8F7A]">
+          RONDA
         </p>
-        <h1 className="mt-3 text-2xl font-bold">Iniciar sesión</h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Ingresá con tu usuario y PIN.
+        <h1 className="mt-3 text-3xl font-bold tracking-tight">Iniciar sesión</h1>
+        <p className="mt-2 text-sm text-[#765E73]">
+          Cada entrega en su lugar. Ingresá con tu usuario y PIN.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-7 space-y-5">
@@ -68,7 +69,7 @@ export default function LoginPage() {
               required
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-[#40515d] bg-[#101820] px-4 py-3 text-white outline-none focus:border-[#56D6B0]"
+              className="mt-2 w-full rounded-xl border border-[#D6C6D8] bg-[#FAF7F1] px-4 py-3 text-[#3A0F3D] outline-none focus:border-[#FF8F7A]"
             />
           </label>
 
@@ -87,7 +88,7 @@ export default function LoginPage() {
               onChange={(event) =>
                 setPin(event.target.value.replace(/\D/g, "").slice(0, 4))
               }
-              className="mt-2 w-full rounded-lg border border-[#40515d] bg-[#101820] px-4 py-3 text-white outline-none focus:border-[#56D6B0]"
+              className="mt-2 w-full rounded-xl border border-[#D6C6D8] bg-[#FAF7F1] px-4 py-3 text-[#3A0F3D] outline-none focus:border-[#FF8F7A]"
             />
           </label>
 
@@ -100,7 +101,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-[#56D6B0] px-4 py-3 font-semibold text-[#101820] hover:bg-[#6ce2bf] disabled:cursor-wait disabled:opacity-60"
+            className="w-full rounded-full bg-[#FF8F7A] px-4 py-3 font-semibold text-[#3A0F3D] shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:cursor-wait disabled:opacity-60"
           >
             {loading ? "Ingresando…" : "Ingresar"}
           </button>

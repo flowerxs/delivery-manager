@@ -5,25 +5,21 @@ export function updateSession(request: NextRequest) {
   const hasSupabaseSessionCookie = request.cookies.getAll().some(({ name, value }) =>
     name.startsWith("sb-") && name.includes("-auth-token") && Boolean(value),
   );
-
   const isLoginPage = request.nextUrl.pathname === "/login";
   const isAuthCallback = request.nextUrl.pathname.startsWith("/auth/");
+  const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
+  const isManifest = request.nextUrl.pathname === "/manifest.webmanifest";
 
-  // This check only keeps the page flow responsive. Supabase RLS policies are
-  // still responsible for authorizing every database read and write.
-  if (!hasSupabaseSessionCookie && !isLoginPage && !isAuthCallback) {
+  // API handlers verify the signed-in user themselves and return JSON errors.
+  if (!hasSupabaseSessionCookie && !isLoginPage && !isAuthCallback && !isApiRoute && !isManifest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.search = "";
+    loginUrl.search = request.nextUrl.pathname==="/supervision"?"?next=/supervision":"";
     return NextResponse.redirect(loginUrl);
   }
 
-  if (hasSupabaseSessionCookie && isLoginPage) {
-    const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = "/";
-    homeUrl.search = "";
-    return NextResponse.redirect(homeUrl);
-  }
+  // A cookie may be expired. Keep login accessible so the user can recover
+  // their session without clearing browser data or losing an open form.
 
   return response;
 }
