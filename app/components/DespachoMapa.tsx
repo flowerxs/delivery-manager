@@ -96,6 +96,10 @@ export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, c
 
   function alternar(id: string) {
     if (enviando.current) return;
+    if (pedidosPorId.get(id)?.delysoft_address_pending) {
+      setAviso({ tipo: "info", texto: "Confirmá la dirección dudosa antes de seleccionar el pedido." });
+      return;
+    }
     setAviso(null);
     setSeleccion((actuales) => {
       const vigentes = actuales.filter((actual) => pedidosPorId.has(actual));
@@ -110,6 +114,7 @@ export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, c
     if (pedidosIds.some((id) => !pedidosPorId.has(id))) {
       return "Un pedido cambió de estado. Revisá la selección.";
     }
+    if (pedidosIds.some(id => pedidosPorId.get(id)?.delysoft_address_pending)) return "Confirmá la dirección dudosa antes de asignar la vuelta.";
     enviando.current = true; setOcupado(true); setAviso(null);
     let confirmado = false;
     try {
@@ -135,6 +140,10 @@ export default function DespachoMapa({ pedidos, pedidosEnCocina = SIN_PEDIDOS, c
   }
   function proponerAsignacion(destino: string, pedidosIds: string[]) {
     if (enviando.current || confirmacion || !pedidosIds.length) return;
+    if (pedidosIds.some(id => pedidosPorId.get(id)?.delysoft_address_pending)) {
+      setAviso({ tipo: "info", texto: "Confirmá la dirección dudosa antes de armar la vuelta." });
+      return;
+    }
     const propuesta = propuestas.find(p => p.courierId === destino);
     const listos = propuesta?.stops.filter(p => pedidosPorId.has(p.id));
     const cadete = cadetes.find(c => c.id === destino);
