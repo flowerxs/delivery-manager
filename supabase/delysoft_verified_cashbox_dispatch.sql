@@ -26,8 +26,24 @@ create trigger record_delysoft_departure_update after update of status on public
 create trigger record_delysoft_departure_delete before delete on public.orders
  for each row execute function private.record_delysoft_departure();
 
+create function private.record_delysoft_route_departure() returns trigger
+language plpgsql security definer set search_path='' as $route$
+begin
+ update public.delysoft_order_imports i set dispatched_at=clock_timestamp()
+ from public.route_orders ro where ro.route_id=new.id and ro.order_id=i.order_id
+   and i.dispatched_at is null;
+ return new;
+end;
+$route$;
+revoke all on function private.record_delysoft_route_departure() from public,anon,authenticated;
+create trigger record_delysoft_route_departure after update of status on public.delivery_routes
+ for each row when (old.status is distinct from new.status and new.status in ('on_route','completed'))
+ execute function private.record_delysoft_route_departure();
+
 update public.delysoft_order_imports i set dispatched_at=clock_timestamp()
-from public.orders o where i.order_id=o.id and o.status in ('on_route','delivered');
+where exists(select 1 from public.orders o where i.order_id=o.id and o.status in ('on_route','delivered'))
+   or exists(select 1 from public.route_orders ro join public.delivery_routes r on r.id=ro.route_id
+     where ro.order_id=i.order_id and r.status in ('on_route','completed'));
 
 create or replace function delivery_internal.reconcile_delysoft_cashbox_orders(p_orders jsonb, p_version text, p_captured_at timestamp with time zone, p_expected_closure uuid, p_turn text, p_metadata_complete boolean)
 returns jsonb language plpgsql security definer set search_path='' as $sync$
