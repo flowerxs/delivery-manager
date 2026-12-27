@@ -19,6 +19,7 @@ type Pedido = {
   verificarDireccion: boolean;
   direccionDudosa: boolean;
   reingresado: boolean;
+  revisarCaja: boolean;
   numero: string;
   cliente: string;
   telefono: string;
@@ -42,6 +43,7 @@ type PedidoDeBase = {
   zone: string;
   delivery_zone_id: string | null;
   delysoft_address_pending?: boolean;
+  delysoft_cashbox_review?: boolean;
   delysoft_order_imports?: { reentered_at: string | null }[];
   delivery_fee: number | string | null;
   status: string;
@@ -76,6 +78,7 @@ function convertirPedido(fila: PedidoDeBase): Pedido {
     id: fila.id,
     retira: fila.fulfillment_type === "pickup",
     eliminado: Boolean(fila.deleted_at),
+    revisarCaja: fila.delysoft_cashbox_review === true,
     reingresado: fila.delysoft_order_imports?.some(importacion => importacion.reentered_at !== null) ?? false,
     direccionDudosa: fila.delysoft_address_pending === true,
     verificarDireccion: fila.fulfillment_type !== "pickup" && !fila.deleted_at && fila.delysoft_order_number != null && (fila.delivery_latitude == null || fila.delivery_longitude == null || fila.delivery_fee == null),
@@ -138,12 +141,12 @@ export default function Pedidos() {
     return session.access_token;
   }
 
-  const [totales, setTotales] = useState({ activos: 0, eliminados: 0, preparando: 0, listos: 0 });
+  const [totales, setTotales] = useState({ activos: 0, revisionCaja: 0, eliminados: 0, preparando: 0, listos: 0 });
   const totalPedidos = totales.activos;
   const pedidosEnPreparacion = totales.preparando;
   const pedidosListos = totales.listos;
   const porPagina = 4;
-  const totalPaginas = Math.max(1, Math.ceil((mostrarEliminados ? totales.eliminados : totalPedidos) / porPagina));
+  const totalPaginas = Math.max(1, Math.ceil((mostrarEliminados ? totales.eliminados : totalPedidos + totales.revisionCaja) / porPagina));
   const paginaActual = Math.min(pagina, totalPaginas - 1);
   const pedidosEnPagina = listaPedidos;
   const puedeGestionarPedidos =
@@ -181,25 +184,26 @@ export default function Pedidos() {
         setRequiereSesion(true);
         setCargando(false);
         setListaPedidos([]);
-        setTotales({ activos: 0, eliminados: 0, preparando: 0, listos: 0 });
+        setTotales({ activos: 0, revisionCaja: 0, eliminados: 0, preparando: 0, listos: 0 });
         return false;
       }
       const desde = pagina * porPagina;
-      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at,delysoft_address_pending,delysoft_order_imports(reentered_at)");
+      const consulta = supabase.from("orders").select("id,order_number,delysoft_order_number,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,zone,delivery_zone_id,delivery_fee,status,created_at,fulfillment_type,deleted_at,delysoft_address_pending,delysoft_cashbox_review,delysoft_order_imports(reentered_at)");
       const contar = () => supabase.from("orders").select("id", { count: "exact", head: true }).is("delysoft_hold_at", null);
-      const [filas, activos, eliminados, preparando, listos] = await Promise.all([
-        (mostrarEliminados ? consulta.not("deleted_at", "is", null).is("delysoft_hold_at", null) : consulta.is("deleted_at", null))
+      const [filas, activos, eliminados, preparando, listos, revisionCaja] = await Promise.all([
+        (mostrarEliminados ? consulta.not("deleted_at", "is", null).is("delysoft_hold_at", null) : consulta.or("deleted_at.is.null,delysoft_cashbox_review.eq.true"))
           .order("created_at", { ascending: false }).order("id", { ascending: false })
           .range(desde, desde + porPagina - 1),
         contar().is("deleted_at", null),
         contar().not("deleted_at", "is", null),
         contar().is("deleted_at", null).eq("status", "preparing"),
         contar().is("deleted_at", null).eq("status", "ready").eq("fulfillment_type", "delivery"),
+        supabase.from("orders").select("id", { count: "exact", head: true }).eq("delysoft_cashbox_review", true),
       ]);
       if (!activo || actual !== revision) return false;
       const data = filas.data;
-      const error = filas.error ?? activos.error ?? eliminados.error ?? preparando.error ?? listos.error;
-      const cantidad = (mostrarEliminados ? eliminados : activos).count;
+      const error = filas.error ?? activos.error ?? eliminados.error ?? preparando.error ?? listos.error ?? revisionCaja.error;
+      const cantidad = mostrarEliminados ? eliminados.count : (activos.count ?? 0) + (revisionCaja.count ?? 0);
       if (cantidad !== null && pagina > 0 && desde >= cantidad) {
         setPagina(Math.max(0, Math.ceil(cantidad / porPagina) - 1));
         return false;
@@ -220,7 +224,7 @@ export default function Pedidos() {
         return false;
       }
 
-      setTotales({ activos: activos.count ?? 0, eliminados: eliminados.count ?? 0, preparando: preparando.count ?? 0, listos: listos.count ?? 0 });
+      setTotales({ activos: activos.count ?? 0, revisionCaja: revisionCaja.count ?? 0, eliminados: eliminados.count ?? 0, preparando: preparando.count ?? 0, listos: listos.count ?? 0 });
       setListaPedidos(((data ?? []) as PedidoDeBase[]).map(convertirPedido));
       setMensajeError("");
       setCargando(false);
@@ -710,6 +714,7 @@ export default function Pedidos() {
             >
               <div>
                 <p className="text-xs font-semibold sm:text-base">Pedido #{pedido.numero}</p>
+                {pedido.revisarCaja && <p className="text-sm font-semibold" role="status">Para revisar · Caja de Delysoft sin confirmar</p>}
                 {pedido.reingresado && <p className="text-xs font-semibold text-[#765E73]">Reingresó de espera en Delysoft</p>}
                 {pedidosParaRevisar.includes(Number(pedido.numero)) && <p role="status" className="mt-1 text-sm font-semibold">Cambió después de asignarlo. Revisá la comanda en Delysoft.</p>}
                 <p className="mt-1 break-words text-sm leading-tight text-[#765E73] sm:text-sm">
@@ -750,7 +755,7 @@ export default function Pedidos() {
                     {pedidoActualizando === pedido.id ? "Actualizando…" : "↶ Volver a cocina"}
                   </button>
                 )}
-                {puedeGestionarPedidos && <GestionarPedido id={pedido.id} numero={pedido.numero} retira={pedido.retira} eliminado={pedido.eliminado} bloqueado={["Asignado", "En camino", "Entregado"].includes(pedido.estado)} />}
+                {puedeGestionarPedidos && !pedido.revisarCaja && <GestionarPedido id={pedido.id} numero={pedido.numero} retira={pedido.retira} eliminado={pedido.eliminado} bloqueado={["Asignado", "En camino", "Entregado"].includes(pedido.estado)} />}
               </div>
             </div>
           ))}
