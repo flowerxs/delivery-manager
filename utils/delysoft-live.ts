@@ -57,6 +57,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
   const orders = new Map<string, LiveOrder>();
   const cutoff = closedAt ? Date.parse(closedAt) : Number.NEGATIVE_INFINITY;
   let invalidOrderNumbers = 0;
+  let sourceOrderCount = 0;
   let cashbox:DelysoftCashbox|undefined;
   const held = new Map<string, LiveOrder>();
   let cashboxMetadataComplete = true;
@@ -94,6 +95,7 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
         });
       }
     }
+    if (Array.isArray(raw.pedidos)) sourceOrderCount += raw.pedidos.length;
     const originals = Array.isArray(raw.pedidos) && raw.pedidos.length <= 50 ? raw.pedidos.filter(order => {
       if (raw.estado !== "sin_cambios" && order?.estado_caja_pedido === "en_espera") return false;
       if (!order || typeof order !== "object" || Array.isArray(order) || delysoftPositiveInteger(order.numero) !== null) return true;
@@ -141,7 +143,8 @@ async function readSnapshot(call: Call, day: string, since?: string, closedAt?: 
         return { ...order, cashboxOrderState: order.cashboxOrderId === currentBoxId ? "active" : "holding" };
       });
       return { version, capturedAt, orders: [...classified, ...held.values()],
-        invalidOrderNumbers, cashboxMetadataComplete: cashboxMetadataComplete && !invalidOrderNumbers && currentBoxId !== null,
+        invalidOrderNumbers, cashboxMetadataComplete: cashboxMetadataComplete && !invalidOrderNumbers &&
+          (currentBoxId !== null || (sourceOrderCount === 0 && cashbox?.state === "abierta")),
         ...(cashbox ? { cashbox } : {}) };
     }
     if (cursors.has(cursor)) throw new Error("Delysoft repitió una página.");
